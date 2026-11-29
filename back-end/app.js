@@ -183,7 +183,6 @@ const getBalances = (householdId) => {
 
 app.use(createMoveOutRouter(getBalances));
 
-
 const getDebts = (householdId) => {
   const balances = getBalances(householdId);
   const debtors = balances.filter((b) => b.owes > 0).map((b) => ({ ...b }));
