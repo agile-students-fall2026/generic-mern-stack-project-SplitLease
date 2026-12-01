@@ -18,7 +18,6 @@ const recurringBillService = require("./services/recurringBillService");
 const expenseService = require("./services/expenseService");
 const deleteAssetRouter = require("./services/delete_asset");
 const { router: itemValueRouter } = require("./services/item_value");
-const { createMoveOutRouter } = require("./services/move_out");
 
 const app = express();
 
@@ -181,8 +180,6 @@ const getBalances = (householdId) => {
   });
 };
 
-app.use(createMoveOutRouter(getBalances));
-
 const getDebts = (householdId) => {
   const balances = getBalances(householdId);
   const debtors = balances.filter((b) => b.owes > 0).map((b) => ({ ...b }));
@@ -311,6 +308,7 @@ app.get(
     res.json(balance);
   },
 );
+
 app.get("/api/households/:householdId/recurring-bills", (req, res) => {
   const result = recurringBillService.listRecurringBills(
     req.params.householdId,

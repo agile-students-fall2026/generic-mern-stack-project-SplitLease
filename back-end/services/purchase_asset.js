@@ -285,8 +285,6 @@ router.post("/api/assets", uploadImage, validateAsset, (req, res) => {
     image: req.file
       ? `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`
       : null,
-    household_id: Number(req.body.householdId) || 1,
-    owner_id: Number(req.body.ownerId) || null,
   };
   addedAssets.push(newAsset);
 

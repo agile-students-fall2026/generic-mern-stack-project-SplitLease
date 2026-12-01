@@ -6,7 +6,6 @@
     "price": 457.52,
     "date": "05/18/2026",
     "paid_by": null,
-    "owner_id": 1,
     "household_id": 1
   },
   {
@@ -16,7 +15,6 @@
     "price": 195.44,
     "date": "04/27/2026",
     "paid_by": null,
-    "owner_id": 2,
     "household_id": 1
   },
   {
@@ -26,7 +24,6 @@
     "price": 724.06,
     "date": "02/27/2026",
     "paid_by": null,
-    "owner_id": 4,
     "household_id": 2
   },
   {
@@ -36,7 +33,6 @@
     "price": 396.99,
     "date": "02/19/2026",
     "paid_by": null,
-    "owner_id": null,
     "household_id": 1
   },
   {
@@ -46,7 +42,6 @@
     "price": 441.53,
     "date": "08/18/2026",
     "paid_by": null,
-    "owner_id": 1,
     "household_id": 2
   }
 ]
