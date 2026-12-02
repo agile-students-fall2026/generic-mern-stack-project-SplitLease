@@ -16,6 +16,7 @@ const householdService = require("./services/householdService");
 const roommateService = require("./services/roommateService");
 const recurringBillService = require("./services/recurringBillService");
 const expenseService = require("./services/expenseService");
+const rentSplitService = require("./services/rentSplitService");
 const deleteAssetRouter = require("./services/delete_asset");
 const { router: itemValueRouter } = require("./services/item_value");
 const { createMoveOutRouter } = require("./services/move_out");
@@ -338,6 +339,43 @@ app.post("/api/households/:householdId/recurring-bills", (req, res) => {
   }
 
   return res.status(201).json({ bill: result.bill });
+});
+
+app.get("/api/households/:householdId/rent-split", async (req, res, next) => {
+  try {
+    const result = await rentSplitService.getRentSplitMembers(
+      req.params.householdId,
+    );
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/households/:householdId/rent-split", async (req, res, next) => {
+  try {
+    const result = await rentSplitService.calculateRentSplit(
+      req.params.householdId,
+      req.body || {},
+    );
+
+    if (result.errors) {
+      return res.status(400).json({ errors: result.errors });
+    }
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
 });
 
 app.get("/api/households/:householdId/expenses", async (req, res, next) => {
