@@ -236,6 +236,17 @@ const addedAssets = [];
 const localAssets = require("../mock-data/assets.json");
 const getAssets = () => [...addedAssets, ...localAssets];
 
+const removeAsset = (id) => {
+  for (const list of [addedAssets, localAssets]) {
+    const index = list.findIndex((a) => a.id === id);
+    if (index !== -1) {
+      list.splice(index, 1);
+      return true;
+    }
+  }
+  return false;
+};
+
 router.get("/api/assets", (req, res) => {
   res.json(getAssets());
 });
@@ -274,10 +285,12 @@ router.post("/api/assets", uploadImage, validateAsset, (req, res) => {
     image: req.file
       ? `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`
       : null,
+    household_id: Number(req.body.householdId) || 1,
+    owner_id: Number(req.body.ownerId) || null,
   };
   addedAssets.push(newAsset);
 
   res.status(201).json({ status: "success", asset: newAsset });
 });
 
-module.exports = { router, getAssets, uploadImage, validateAsset };
+module.exports = { router, getAssets, removeAsset, uploadImage, validateAsset };

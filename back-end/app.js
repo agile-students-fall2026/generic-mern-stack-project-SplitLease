@@ -8,6 +8,7 @@ const expenses = require("./mock-data/expenses.json");
 const activity = require("./mock-data/activity.json");
 
 const { getHouseholdActivity } = require("./services/activityService");
+const protocolsRouter = require("./services/protocols")
 const { router: purchaseAssetRouter } = require("./services/purchase_asset");
 const editAssetRouter = require("./services/edit_asset");
 const authService = require("./services/authService");
@@ -16,12 +17,17 @@ const roommateService = require("./services/roommateService");
 const recurringBillService = require("./services/recurringBillService");
 const expenseService = require("./services/expenseService");
 const rentSplitService = require("./services/rentSplitService");
+const deleteAssetRouter = require("./services/delete_asset");
+const { router: itemValueRouter } = require("./services/item_value");
+const { createMoveOutRouter } = require("./services/move_out");
 
 const app = express();
 
 app.use(express.json());
 app.use(purchaseAssetRouter);
 app.use(editAssetRouter);
+app.use(deleteAssetRouter);
+app.use(itemValueRouter);
 
 app.get("/api/households", (req, res) => {
   res.json(households);
@@ -47,6 +53,7 @@ app.post("/api/expenses", (req, res) => {
   });
 });
 
+app.use("/api/protocols", protocolsRouter);
 app.get("/api/households/:householdId/activity", async (req, res, next) => {
   const householdId = Number(req.params.householdId);
 
@@ -141,7 +148,7 @@ app.delete(
   },
 );
 
-const payments = []
+const payments = [];
 
 const getBalances = (householdId) => {
   const householdMembers = members.filter((m) =>
@@ -161,17 +168,50 @@ const getBalances = (householdId) => {
         owes -= expense.price;
       }
     });
-    payments .filter((p) => p.householdId === householdId)
+    payments
+      .filter((p) => p.householdId === householdId)
       .forEach((p) => {
-        if (p.fromMemberId === member.id) owes -= p.amount
-        if (p.toMemberId === member.id) owes += p.amount
-      })
+        if (p.fromMemberId === member.id) owes -= p.amount;
+        if (p.toMemberId === member.id) owes += p.amount;
+      });
     return {
       memberId: member.id,
       name: `${member.first_name} ${member.last_name}`,
       owes: Math.round(owes * 100) / 100, // round to cents
     };
   });
+};
+
+app.use(createMoveOutRouter(getBalances));
+
+const getDebts = (householdId) => {
+  const balances = getBalances(householdId);
+  const debtors = balances.filter((b) => b.owes > 0).map((b) => ({ ...b }));
+  const creditors = balances
+    .filter((b) => b.owes < 0)
+    .map((b) => ({ ...b, owes: -b.owes }));
+
+  const debts = [];
+  let i = 0;
+  let j = 0;
+
+  while (i < debtors.length && j < creditors.length) {
+    const amount = Math.min(debtors[i].owes, creditors[j].owes);
+
+    debts.push({
+      fromMemberId: debtors[i].memberId,
+      fromName: debtors[i].name,
+      toMemberId: creditors[j].memberId,
+      toName: creditors[j].name,
+      amount: Math.round(amount * 100) / 100,
+    });
+    debtors[i].owes -= amount;
+    creditors[j].owes -= amount;
+
+    if (debtors[i].owes < 0.01) i++;
+    if (creditors[j].owes < 0.01) j++;
+  }
+  return debts;
 };
 
 app.get("/api/households/:householdId/balances", (req, res) => {
@@ -188,6 +228,20 @@ app.get("/api/households/:householdId/balances", (req, res) => {
   }
 
   res.json({ householdId, balances });
+});
+
+app.get("/api/households/:householdId/debts", (req, res) => {
+  const householdId = Number(req.params.householdId);
+
+  if (!Number.isInteger(householdId)) {
+    return res.status(400).json({ error: "householdId must be a number" });
+  }
+
+  if (getBalances(householdId).length === 0) {
+    return res.status(404).json({ error: "Household not found" });
+  }
+
+  res.json({ householdId, debts: getDebts(householdId) });
 });
 
 app.post("/api/households/:householdId/settle", (req, res) => {
@@ -224,8 +278,8 @@ app.post("/api/households/:householdId/settle", (req, res) => {
       .status(400)
       .json({ error: `${payer.name} only owes $${payer.owes.toFixed(2)}` });
   }
-  payments.push({ householdId, fromMemberId, toMemberId, amount })
-  
+  payments.push({ householdId, fromMemberId, toMemberId, amount });
+
   res.status(201).json({
     status: "success",
     message: `${payer.name} paid ${payee.name} $${amount.toFixed(2)}`,
@@ -258,7 +312,6 @@ app.get(
     res.json(balance);
   },
 );
-
 app.get("/api/households/:householdId/recurring-bills", (req, res) => {
   const result = recurringBillService.listRecurringBills(
     req.params.householdId,
