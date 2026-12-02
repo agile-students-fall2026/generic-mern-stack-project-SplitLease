@@ -85,13 +85,14 @@ describe("Recurring bill routes", () => {
   });
 
   it("settles an expense", async () => {
+    const expenseId = "507f1f77bcf86cd799439011";
     expenses.settleExpense = async () => ({
-      expense: { id: "mock-10", paidByMemberIds: [1, 2] },
+      expense: { id: expenseId, paidByMemberIds: [1, 2] },
     });
 
     const response = await chai
       .request(app)
-      .post("/api/households/1/expenses/mock-10/settlements")
+      .post(`/api/households/1/expenses/${expenseId}/settlements`)
       .send({ memberId: 2 });
 
     expect(response).to.have.status(200);
