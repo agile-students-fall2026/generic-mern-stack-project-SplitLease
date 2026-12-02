@@ -20,6 +20,11 @@ const rentSplitService = require("./services/rentSplitService");
 const deleteAssetRouter = require("./services/delete_asset");
 const { router: itemValueRouter } = require("./services/item_value");
 const { createMoveOutRouter } = require("./services/move_out");
+const {
+  createExpenseValidators,
+  listExpenseValidators,
+  settleExpenseValidators,
+} = require("./validators/expenseValidators");
 
 const app = express();
 
@@ -378,22 +383,6 @@ app.post("/api/households/:householdId/rent-split", async (req, res, next) => {
   }
 });
 
-app.get("/api/households/:householdId/expenses", async (req, res, next) => {
-  try {
-    const result = await expenseService.listHouseholdExpenses(
-      req.params.householdId,
-    );
-
-    if (result.error) {
-      return res.status(result.status).json({ error: result.error });
-    }
-
-    return res.json(result);
-  } catch (error) {
-    return next(error);
-  }
-});
-
 app.post("/api/households/:householdId/recurring-bills", (req, res) => {
   const result = recurringBillService.createRecurringBill(
     req.params.householdId,
@@ -411,60 +400,55 @@ app.post("/api/households/:householdId/recurring-bills", (req, res) => {
   return res.status(201).json({ bill: result.bill });
 });
 
-app.post("/api/households/:householdId/expenses", async (req, res, next) => {
-  try {
-    const body = req.body || {};
-    const result = await expenseService.createHouseholdExpense(
-      req.params.householdId,
-      body,
-      body.payerId,
-    );
+app.get(
+  "/api/households/:householdId/expenses",
+  listExpenseValidators,
+  async (req, res, next) => {
+    try {
+      const result = await expenseService.listHouseholdExpenses(
+        req.params.householdId,
+      );
 
-    if (result.errors) {
-      return res.status(400).json({ errors: result.errors });
+      return res.json(result);
+    } catch (error) {
+      return next(error);
     }
+  },
+);
 
-    if (result.error) {
-      return res.status(result.status).json({ error: result.error });
+app.post(
+  "/api/households/:householdId/expenses",
+  createExpenseValidators,
+  async (req, res, next) => {
+    try {
+      const result = await expenseService.createHouseholdExpense(
+        req.params.householdId,
+        req.body,
+      );
+
+      return res.status(201).json(result);
+    } catch (error) {
+      return next(error);
     }
-
-    return res.status(201).json({ expense: result.expense });
-  } catch (error) {
-    return next(error);
-  }
-});
-
-app.get("/api/households/:householdId/expenses", async (req, res, next) => {
-  try {
-    const result = await expenseService.listHouseholdExpenses(
-      req.params.householdId,
-    );
-
-    if (result.error) {
-      return res.status(result.status).json({ error: result.error });
-    }
-
-    return res.json(result);
-  } catch (error) {
-    return next(error);
-  }
-});
+  },
+);
 
 app.post(
   "/api/households/:householdId/expenses/:expenseId/settlements",
+  settleExpenseValidators,
   async (req, res, next) => {
     try {
       const result = await expenseService.settleExpense(
         req.params.householdId,
         req.params.expenseId,
-        (req.body || {}).memberId,
+        req.body.memberId,
       );
 
       if (result.error) {
         return res.status(result.status).json({ error: result.error });
       }
 
-      return res.json({ expense: result.expense });
+      return res.json(result);
     } catch (error) {
       return next(error);
     }
