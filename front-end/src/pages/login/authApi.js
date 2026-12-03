@@ -1,6 +1,7 @@
 import axios from "axios";
 
 const CURRENT_USER_KEY = "splitleaseCurrentUser";
+const TOKEN_KEY = "splitleaseToken";
 
 // Sends the email and password to the back-end, which checks them against the members list.
 // Returns the logged-in user, or null if the email or password is wrong.
@@ -14,11 +15,12 @@ export const login = async (email, password) => {
   }
 };
 
-// Sends the sign-up form to the back-end.
-// Returns { user } when the account is created, or { errors } describing what to fix.
+// Sends the sign-up form to the back-end, which saves the account to the database.
+// Returns { user } when the account is created (and keeps its login token), or { errors } describing what to fix.
 export const register = async (form) => {
   try {
     const { data } = await axios.post("/api/register", form);
+    saveToken(data.token);
     return { user: data.user };
   } catch (error) {
     const errors = error.response && error.response.data && error.response.data.errors;
@@ -40,6 +42,24 @@ export const saveCurrentUser = (user) => {
 export const getCurrentUser = () => {
   try {
     return JSON.parse(localStorage.getItem(CURRENT_USER_KEY));
+  } catch {
+    return null;
+  }
+};
+
+// Keeps the JSON Web Token the back-end sends after sign-up or login.
+export const saveToken = (token) => {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    // storage can be blocked (e.g. private browsing); the app still works without it
+  }
+};
+
+// Returns the saved login token, or null if there is none.
+export const getToken = () => {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }

@@ -12,6 +12,7 @@ const protocolsRouter = require("./services/protocols")
 const { router: purchaseAssetRouter } = require("./services/purchase_asset");
 const editAssetRouter = require("./services/edit_asset");
 const authService = require("./services/authService");
+const { registerValidators } = require("./validators/authValidators");
 const householdService = require("./services/householdService");
 const roommateService = require("./services/roommateService");
 const recurringBillService = require("./services/recurringBillService");
@@ -102,21 +103,16 @@ app.post("/api/login", async (req, res, next) => {
   }
 });
 
-app.post("/api/register", async (req, res, next) => {
+app.post("/api/register", registerValidators, async (req, res, next) => {
   try {
-    const result = await authService.registerUser(req.body || {});
+    const result = await authService.registerUser(req.body);
 
-    if (result.errors) {
-      // 409 means the email is already used, 400 means the form has mistakes
-      const status = result.emailTaken ? 409 : 400;
-
-      return res.status(status).json({ errors: result.errors });
+    if (result.emailTaken) {
+      // 409 means the email is already used by another account
+      return res.status(409).json({ errors: result.errors });
     }
 
-    return res.status(201).json({
-      user: result.user,
-      token: `mock-token-${result.user.id}`,
-    });
+    return res.status(201).json({ user: result.user, token: result.token });
   } catch (error) {
     return next(error);
   }
