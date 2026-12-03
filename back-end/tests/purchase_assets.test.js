@@ -1,6 +1,7 @@
 const chai = require("chai");
 const chaiHttp = require("chai-http");
-
+const sinon = require("sinon");
+const Asset = require("../models/Asset");
 const { expect } = chai;
 chai.use(chaiHttp);
 
@@ -11,12 +12,20 @@ const validAsset = () => ({
   price: "25.50",
   date: "01/15/2024",
   paidBy: "Demo",
+  householdId: 1,
 });
 
 const postAsset = (body) => chai.request(app).post("/api/assets").send(body);
 
 describe("POST /api/assets", () => {
-  // after(() => axiosStub.restore());
+  beforeEach(() => {
+    sinon.stub(Asset, "create").callsFake(async (data) => ({
+      _id: "665f1f77bcf86cd799439011",
+      currentValue: null,
+      ...data,
+    }));
+  });
+  afterEach(() => sinon.restore());
 
   describe("valid input", () => {
     it("creates the asset and responds 201", async () => {
@@ -29,6 +38,12 @@ describe("POST /api/assets", () => {
         date: "01/15/2024",
         paidBy: "Demo User",
         image: null,
+      });
+      sinon.assert.calledOnceWithMatch(Asset.create, {
+        name: "Desk Lamp",
+        price: 25.5,
+        householdId: 1,
+        paidBy: ["Demo User"],
       });
     });
 
@@ -73,6 +88,7 @@ describe("POST /api/assets", () => {
         expect(res).to.have.status(400);
         expect(res.body.status).to.equal("error");
         expect(res.body.errors).to.deep.equal({ [field]: message });
+        expect(Asset.create.called).to.equal(false);
       });
     });
 
@@ -91,12 +107,23 @@ describe("POST /api/assets", () => {
       );
     });
 
+    it("rejects a request with no householdId", async () => {
+      const body = validAsset();
+      delete body.householdId;
+      const res = await postAsset(body);
+      expect(res).to.have.status(400);
+      expect(res.body.errors.householdId).to.equal(
+        "householdId must be a positive integer.",
+      );
+    });
+
     describe("missing required fields", () => {
       const required = {
         name: "Asset name is required.",
         price: "Price is required.",
         date: "Date purchased is required.",
         paidBy: "Enter at least one person who paid.",
+        householdId: "householdId must be a positive integer.",
       };
 
       Object.entries(required).forEach(([field, message]) => {
