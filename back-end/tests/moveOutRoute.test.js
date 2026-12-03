@@ -8,6 +8,10 @@ chai.use(chaiHttp);
 describe("POST /api/households/:householdId/move-out", () => {
     let app;
     let clock;
+    beforeEach(() => {
+      sinon.stub(Asset, "find").returns({ sort: sinon.stub().resolves([]) });
+    });
+    afterEach(() => sinon.restore());
     
     const reloadApp = () => {
         delete require.cache[require.resolve("../app")];
