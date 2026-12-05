@@ -5,6 +5,13 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const router = express.Router();
+const {
+  createAssetValidators,
+  listAssetValidators,
+  checkDate,
+  checkPaidBy,
+} = require("../validators/assetValidators");
+const { createAsset, listHouseholdAssets } = require("./assetService");
 
 const dotenv = require("dotenv");
 dotenv.config({ quiet: true });
@@ -107,14 +114,6 @@ router.get("/api/members", async (req, res) => {
   }
 });
 
-const isLeapYear = (year) =>
-  (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-
-const daysInMonth = (month, year) => {
-  if (month === 2) return isLeapYear(year) ? 29 : 28;
-  return [4, 6, 9, 11].includes(month) ? 30 : 31;
-};
-
 const checkName = (value) => {
   const name = String(value ?? "").trim();
   if (name === "") return "Asset name is required.";
@@ -131,62 +130,6 @@ const checkPrice = (value) => {
     return "Price can have at most two decimal places.";
   }
   return null;
-};
-
-const checkDate = (value) => {
-  const date = String(value ?? "").trim();
-  if (date === "") return "Date purchased is required.";
-
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
-  if (!match) return "Enter the date as MM/DD/YYYY, e.g. 10/24/2026.";
-
-  const month = Number(match[1]);
-  const day = Number(match[2]);
-  const year = Number(match[3]);
-  const today = new Date();
-  const currentYear = today.getFullYear();
-
-  if (month < 1 || month > 12) return "Month must be between 01 and 12.";
-  if (year < 1 || year > currentYear) {
-    return `Year must be between 0001 and ${currentYear}.`;
-  }
-  if (day < 1 || day > daysInMonth(month, year)) {
-    return `That month only has ${daysInMonth(month, year)} days.`;
-  }
-
-  const entered = year * 10000 + month * 100 + day;
-  const now =
-    currentYear * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
-  if (entered > now) return "Date purchased cannot be in the future.";
-
-  return null;
-};
-
-const checkPaidBy = (value, memberList) => {
-  const names = String(value ?? "")
-    .split(",")
-    .map((n) => n.trim())
-    .filter((n) => n !== "");
-  if (names.length === 0)
-    return { error: "Enter at least one person who paid." };
-
-  const matched = [];
-  const unknown = [];
-  names.forEach((n) => {
-    const lower = n.toLowerCase();
-    const member = memberList.find(
-      (m) =>
-        m.first_name.toLowerCase() === lower ||
-        `${m.first_name} ${m.last_name}`.toLowerCase() === lower,
-    );
-    if (member) matched.push(`${member.first_name} ${member.last_name}`);
-    else unknown.push(n);
-  });
-
-  if (unknown.length > 0) {
-    return { error: `Not a household member: ${unknown.join(", ")}.` };
-  }
-  return { names: matched };
 };
 
 const checkDescription = (value) => {
@@ -251,46 +194,53 @@ router.get("/api/assets", (req, res) => {
   res.json(getAssets());
 });
 
-router.get("/api/households/:householdId/assets", async (req, res) => {
-  const householdId = Number(req.params.householdId);
-  const memberId = Number(req.query.memberId);
+router.get(
+  "/api/households/:householdId/assets",
+  listAssetValidators,
+  async (req, res) => {
+    const householdId = Number(req.params.householdId);
+    const memberId = Number(req.query.memberId);
 
-  const allMembers = await getMembers();
-  const isMember = allMembers.some(
-    (m) => m.id === memberId && m.household_ids.includes(householdId),
-  );
+    const allMembers = await getMembers();
+    const isMember = allMembers.some(
+      (m) => m.id === memberId && m.household_ids.includes(householdId),
+    );
 
-  if (!isMember) {
-    return res
-      .status(403)
-      .json({ error: "Only members of this household can view its items" });
-  }
+    if (!isMember) {
+      return res
+        .status(403)
+        .json({ error: "Only members of this household can view its items" });
+    }
 
-  const items = getAssets().filter((a) => a.household_id === householdId);
-  return res.json(items);
-});
+    const assets = await listHouseholdAssets(householdId);
+    return res.json(assets);
+  },
+);
 
-router.post("/api/assets", uploadImage, validateAsset, (req, res) => {
-  const name = String(req.body.name).trim();
-  const price = Number(req.body.price);
-  const paidBy = req.paidByNames.join(", ");
-
-  const newAsset = {
-    id: 1000 + addedAssets.length + 1,
-    asset_name: name,
-    description: "",
-    price: price,
-    date: String(req.body.date).trim(),
-    paidBy: paidBy,
-    image: req.file
-      ? `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`
-      : null,
-    household_id: Number(req.body.householdId) || 1,
-    owner_id: Number(req.body.ownerId) || null,
-  };
-  addedAssets.push(newAsset);
-
-  res.status(201).json({ status: "success", asset: newAsset });
-});
+router.post(
+  "/api/assets",
+  uploadImage,
+  createAssetValidators,
+  async (req, res, next) => {
+    try {
+      const asset = await createAsset({
+        householdId: req.body.householdId,
+        name: req.body.name,
+        description: req.body.description || "",
+        price: req.body.price,
+        datePurchased: String(req.body.date).trim(),
+        paidBy: req.paidByNames,
+        ownerId: Number(req.body.ownerId) || null,
+        image: req.file
+          ? `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`
+          : null,
+      });
+      res.status(201).json({ status: "success", asset });
+    } catch (error) {
+      if (req.file) fs.unlink(req.file.path, () => {});
+      next(error);
+    }
+  },
+);
 
 module.exports = { router, getAssets, removeAsset, uploadImage, validateAsset };
