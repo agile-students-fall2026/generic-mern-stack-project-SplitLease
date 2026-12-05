@@ -1,6 +1,7 @@
 const chai = require("chai");
 const chaiHttp = require("chai-http");
 const sinon = require("sinon");
+const Asset = require("../models/Asset");
     
 const { expect } = chai;
 chai.use(chaiHttp);
