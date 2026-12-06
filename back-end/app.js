@@ -12,12 +12,23 @@ const protocolsRouter = require("./services/protocols")
 const { router: purchaseAssetRouter } = require("./services/purchase_asset");
 const editAssetRouter = require("./services/edit_asset");
 const authService = require("./services/authService");
+const { registerValidators } = require("./validators/authValidators");
 const householdService = require("./services/householdService");
 const roommateService = require("./services/roommateService");
 const recurringBillService = require("./services/recurringBillService");
 const expenseService = require("./services/expenseService");
+const rentSplitService = require("./services/rentSplitService");
 const deleteAssetRouter = require("./services/delete_asset");
 const { router: itemValueRouter } = require("./services/item_value");
+const { createMoveOutRouter } = require("./services/move_out");
+const {
+  createExpenseValidators,
+  listExpenseValidators,
+  settleExpenseValidators,
+} = require("./validators/expenseValidators");
+const {
+  createRecurringBillValidators,
+} = require("./validators/recurringBillValidators");
 
 const app = express();
 
@@ -95,21 +106,16 @@ app.post("/api/login", async (req, res, next) => {
   }
 });
 
-app.post("/api/register", async (req, res, next) => {
+app.post("/api/register", registerValidators, async (req, res, next) => {
   try {
-    const result = await authService.registerUser(req.body || {});
+    const result = await authService.registerUser(req.body);
 
-    if (result.errors) {
-      // 409 means the email is already used, 400 means the form has mistakes
-      const status = result.emailTaken ? 409 : 400;
-
-      return res.status(status).json({ errors: result.errors });
+    if (result.emailTaken) {
+      // 409 means the email is already used by another account
+      return res.status(409).json({ errors: result.errors });
     }
 
-    return res.status(201).json({
-      user: result.user,
-      token: `mock-token-${result.user.id}`,
-    });
+    return res.status(201).json({ user: result.user, token: result.token });
   } catch (error) {
     return next(error);
   }
@@ -179,6 +185,8 @@ const getBalances = (householdId) => {
     };
   });
 };
+
+app.use(createMoveOutRouter(getBalances));
 
 const getDebts = (householdId) => {
   const balances = getBalances(householdId);
@@ -308,39 +316,41 @@ app.get(
     res.json(balance);
   },
 );
+app.get(
+  "/api/households/:householdId/recurring-bills",
+  async (req, res, next) => {
+    try {
+      const result = await recurringBillService.listRecurringBills(
+        req.params.householdId,
+      );
 
-app.get("/api/households/:householdId/recurring-bills", (req, res) => {
-  const result = recurringBillService.listRecurringBills(
-    req.params.householdId,
-  );
+      return res.json(result);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
 
-  if (result.error) {
-    return res.status(result.status).json({ error: result.error });
-  }
+app.post(
+  "/api/households/:householdId/recurring-bills",
+  createRecurringBillValidators,
+  async (req, res, next) => {
+    try {
+      const result = await recurringBillService.createRecurringBill(
+        req.params.householdId,
+        req.body,
+      );
 
-  return res.json(result);
-});
+      return res.status(201).json(result);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
 
-app.post("/api/households/:householdId/recurring-bills", (req, res) => {
-  const result = recurringBillService.createRecurringBill(
-    req.params.householdId,
-    req.body || {},
-  );
-
-  if (result.errors) {
-    return res.status(400).json({ errors: result.errors });
-  }
-
-  if (result.error) {
-    return res.status(result.status).json({ error: result.error });
-  }
-
-  return res.status(201).json({ bill: result.bill });
-});
-
-app.get("/api/households/:householdId/expenses", async (req, res, next) => {
+app.get("/api/households/:householdId/rent-split", async (req, res, next) => {
   try {
-    const result = await expenseService.listHouseholdExpenses(
+    const result = await rentSplitService.getRentSplitMembers(
       req.params.householdId,
     );
 
@@ -354,30 +364,11 @@ app.get("/api/households/:householdId/expenses", async (req, res, next) => {
   }
 });
 
-app.post("/api/households/:householdId/recurring-bills", (req, res) => {
-  const result = recurringBillService.createRecurringBill(
-    req.params.householdId,
-    req.body || {},
-  );
-
-  if (result.errors) {
-    return res.status(400).json({ errors: result.errors });
-  }
-
-  if (result.error) {
-    return res.status(result.status).json({ error: result.error });
-  }
-
-  return res.status(201).json({ bill: result.bill });
-});
-
-app.post("/api/households/:householdId/expenses", async (req, res, next) => {
+app.post("/api/households/:householdId/rent-split", async (req, res, next) => {
   try {
-    const body = req.body || {};
-    const result = await expenseService.createHouseholdExpense(
+    const result = await rentSplitService.calculateRentSplit(
       req.params.householdId,
-      body,
-      body.payerId,
+      req.body || {},
     );
 
     if (result.errors) {
@@ -388,43 +379,61 @@ app.post("/api/households/:householdId/expenses", async (req, res, next) => {
       return res.status(result.status).json({ error: result.error });
     }
 
-    return res.status(201).json({ expense: result.expense });
-  } catch (error) {
-    return next(error);
-  }
-});
-
-app.get("/api/households/:householdId/expenses", async (req, res, next) => {
-  try {
-    const result = await expenseService.listHouseholdExpenses(
-      req.params.householdId,
-    );
-
-    if (result.error) {
-      return res.status(result.status).json({ error: result.error });
-    }
-
     return res.json(result);
   } catch (error) {
     return next(error);
   }
 });
 
+app.get(
+  "/api/households/:householdId/expenses",
+  listExpenseValidators,
+  async (req, res, next) => {
+    try {
+      const result = await expenseService.listHouseholdExpenses(
+        req.params.householdId,
+      );
+
+      return res.json(result);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
+app.post(
+  "/api/households/:householdId/expenses",
+  createExpenseValidators,
+  async (req, res, next) => {
+    try {
+      const result = await expenseService.createHouseholdExpense(
+        req.params.householdId,
+        req.body,
+      );
+
+      return res.status(201).json(result);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
 app.post(
   "/api/households/:householdId/expenses/:expenseId/settlements",
+  settleExpenseValidators,
   async (req, res, next) => {
     try {
       const result = await expenseService.settleExpense(
         req.params.householdId,
         req.params.expenseId,
-        (req.body || {}).memberId,
+        req.body.memberId,
       );
 
       if (result.error) {
         return res.status(result.status).json({ error: result.error });
       }
 
-      return res.json({ expense: result.expense });
+      return res.json(result);
     } catch (error) {
       return next(error);
     }
@@ -433,7 +442,6 @@ app.post(
 
 app.use((error, req, res, next) => {
   console.error(error);
-
   res.status(502).json({
     error: "Could not load activity data",
   });

@@ -1,5 +1,6 @@
 const chai = require("chai")
 const chaiHttp = require("chai-http")
+const { expect } = chai
 
 const expenses = require("../services/expenseService")
 const app = require("../app")
@@ -50,7 +51,7 @@ describe("One-time expense routes", () => {
     expenses.createHouseholdExpense = async () => ({
       errors: {
         amount:
-          "Amount must be a positive number with at most two decimal places",
+          "Amount must be greater than zero",
       },
     })
 

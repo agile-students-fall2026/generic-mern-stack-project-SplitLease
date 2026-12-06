@@ -1,3 +1,6 @@
+const bcrypt = require("bcryptjs");
+const User = require("../models/User");
+const { signToken } = require("../utils/token");
 const localMembers = require("../mock-data/members.json");
 const loadLocalMembers = async () => localMembers;
 
@@ -24,69 +27,53 @@ const loginUser = async (email, password, loadMembers = loadLocalMembers) => {
   };
 };
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MIN_PASSWORD_LENGTH = 8;
+const SALT_ROUNDS = 10;
 
-// Checks the sign-up form and makes sure the email is not already used by a member.
-// Returns { errors } when something is wrong, or { user } for the new account.
-// Nothing is saved yet; accounts will be stored once the database is added.
-const registerUser = async (form = {}, loadMembers = loadLocalMembers) => {
+const toUserDto = (user) => ({
+  id: user.memberId,
+  firstName: user.firstName,
+  lastName: user.lastName,
+  email: user.email,
+  householdIds: user.householdIds || [],
+});
+
+// Saves a new account to MongoDB. The form is already checked by registerValidators,
+// so this only makes sure the email is free, hashes the password and stores the user.
+// Returns { errors, emailTaken } when the email is used, or { user, token } for the new account.
+const registerUser = async (form = {}, UserModel = User) => {
   const name = String(form.name || "").trim();
   const email = String(form.email || "")
     .trim()
     .toLowerCase();
-  const password = form.password || "";
-  const errors = {};
 
-  if (!name) {
-    errors.name = "Name is required";
-  }
+  const existing = await UserModel.findOne({ email }).lean();
 
-  if (!email) {
-    errors.email = "Email is required";
-  } else if (!EMAIL_PATTERN.test(email)) {
-    errors.email = "Enter a valid email address";
-  }
-
-  if (!password) {
-    errors.password = "Password is required";
-  } else if (password.length < MIN_PASSWORD_LENGTH) {
-    errors.password = `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
-  }
-
-  if (password !== form.confirmPassword) {
-    errors.confirmPassword = "Passwords do not match";
-  }
-
-  if (Object.keys(errors).length > 0) {
-    return { errors };
-  }
-
-  const members = await loadMembers();
-  const emailTaken = members.some(
-    (member) => String(member.email).toLowerCase() === email,
-  );
-
-  if (emailTaken) {
+  if (existing) {
     return {
       errors: { email: "An account with this email already exists" },
       emailTaken: true,
     };
   }
 
-  const [firstName, ...otherNames] = name.split(/\s+/);
-  const nextId =
-    members.reduce((highest, member) => Math.max(highest, member.id), 0) + 1;
+  // next numeric member id, so other collections can keep pointing at members by number
+  const newest = await UserModel.findOne().sort({ memberId: -1 }).lean();
+  const memberId = (newest ? newest.memberId : 0) + 1;
 
-  return {
-    user: {
-      id: nextId,
-      firstName,
-      lastName: otherNames.join(" "),
-      email,
-      householdId: null,
-    },
-  };
+  const [firstName, ...otherNames] = name.split(/\s+/);
+  const passwordHash = await bcrypt.hash(String(form.password), SALT_ROUNDS);
+
+  const saved = await UserModel.create({
+    memberId,
+    firstName,
+    lastName: otherNames.join(" "),
+    email,
+    passwordHash,
+    householdIds: [],
+  });
+
+  const user = toUserDto(saved);
+
+  return { user, token: signToken(user) };
 };
 
 module.exports = {

@@ -1,66 +1,122 @@
-const MONTHLY = "monthly"
+const RecurringBill = require("../models/RecurringBill");
+const Expense = require("../models/Expense");
 
-let nextId = 10000
-let bills = []
+const toDto = (bill) => {
+  const data = bill.toObject ? bill.toObject() : bill;
 
-const householdId = (value) =>
-  Number.isInteger(Number(value)) ? Number(value) : null
+  return {
+    id: data._id.toString(),
+    householdId: data.householdId,
+    name: data.name,
+    description: data.description,
+    amount: data.amount,
+    payerId: data.payerId,
+    frequency: data.frequency,
+    active: data.active,
+    lastChargedPeriod: data.lastChargedPeriod,
+    createdAt: data.createdAt,
+    updatedAt: data.updatedAt,
+  };
+};
 
-const validate = (form = {}) => {
-  const name = String(form.name || "").trim()
-  const description = String(form.description || "").trim()
-  const amount = String(form.amount ?? "").trim()
-  const frequency = String(form.frequency || "").trim().toLowerCase()
-  const errors = {}
+const monthPeriod = (date = new Date()) =>
+  `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 
-  if (!name) errors.name = "Bill name is required"
-  if (!amount) errors.amount = "Amount is required"
-  else if (!/^\d+(\.\d{1,2})?$/.test(amount))
-    errors.amount = "Amount must be a positive number with at most two decimal places"
-  else if (Number(amount) <= 0) errors.amount = "Amount must be greater than zero"
-  if (frequency !== MONTHLY) errors.frequency = "Frequency must be monthly"
+const createCharge = async (
+  bill,
+  period,
+  ExpenseModel = Expense,
+) => {
+  const charge = await ExpenseModel.findOneAndUpdate(
+    {
+      recurringBillId: bill._id,
+      chargePeriod: period,
+    },
+    {
+      $setOnInsert: {
+        householdId: bill.householdId,
+        name: bill.name,
+        description: bill.description,
+        amount: bill.amount,
+        kind: "recurring",
+        frequency: "monthly",
+        paidByMemberIds: [bill.payerId],
+        splits: [],
+        recurringBillId: bill._id,
+        chargePeriod: period,
+      },
+    },
+    {
+      new: true,
+      upsert: true,
+      runValidators: true,
+    },
+  );
 
-  return Object.keys(errors).length
-    ? { errors }
-    : { value: { name, description, amount: Number(amount) } }
-}
+  return charge;
+};
 
-const createRecurringBill = (id, form) => {
-  const household = householdId(id)
-  if (household === null)
-    return { status: 400, error: "householdId must be a number" }
+const createRecurringBill = async (
+  householdId,
+  form,
+  RecurringBillModel = RecurringBill,
+  ExpenseModel = Expense,
+  now = new Date(),
+) => {
+  const bill = await RecurringBillModel.create({
+    householdId: Number(householdId),
+    name: form.name,
+    description: form.description || "",
+    amount: Number(form.amount),
+    payerId: Number(form.payerId),
+    frequency: "monthly",
+    active: true,
+  });
 
-  const result = validate(form)
-  if (result.errors) return result
+  const period = monthPeriod(now);
+  await createCharge(bill, period, ExpenseModel);
 
-  const bill = {
-    id: `recurring-${nextId++}`,
-    householdId: household,
-    ...result.value,
-    kind: "recurring",
-    frequency: MONTHLY,
-    paidByMemberIds: [],
+  bill.lastChargedPeriod = period;
+  await bill.save();
+
+  return { bill: toDto(bill) };
+};
+
+const listRecurringBills = async (
+  householdId,
+  RecurringBillModel = RecurringBill,
+) => {
+  const bills = await RecurringBillModel.find({
+    householdId: Number(householdId),
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  return { bills: bills.map(toDto) };
+};
+
+const createMonthlyCharges = async (
+  now = new Date(),
+  RecurringBillModel = RecurringBill,
+  ExpenseModel = Expense,
+) => {
+  const period = monthPeriod(now);
+  const bills = await RecurringBillModel.find({ active: true });
+
+  for (const bill of bills) {
+    await createCharge(bill, period, ExpenseModel);
+
+    if (bill.lastChargedPeriod !== period) {
+      bill.lastChargedPeriod = period;
+      await bill.save();
+    }
   }
 
-  bills.push(bill)
-  return { bill }
-}
-
-const listRecurringBills = (id) => {
-  const household = householdId(id)
-  if (household === null)
-    return { status: 400, error: "householdId must be a number" }
-
-  return { bills: bills.filter((bill) => bill.householdId === household) }
-}
-
-const resetRecurringBillState = () => {
-  nextId = 10000
-  bills = []
-}
+  return { period, createdForBills: bills.length };
+};
 
 module.exports = {
   createRecurringBill,
   listRecurringBills,
-  resetRecurringBillState,
-}
+  createMonthlyCharges,
+};

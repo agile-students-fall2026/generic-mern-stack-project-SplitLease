@@ -11,7 +11,7 @@ describe("loginUser", () => {
             last_name: "User",
             email: "demo@splitlease.com",
             password: "password123",
-            household_id: 1,
+            household_ids: [1],
         },
         {
             id: 2,
@@ -19,7 +19,7 @@ describe("loginUser", () => {
             last_name: "Lee",
             email: "maya@example.com",
             password: "secret456",
-            household_id: 2,
+            household_ids: [2],
         },
     ]
     const loadMembers = async () => members
@@ -32,7 +32,7 @@ describe("loginUser", () => {
             firstName: "Demo",
             lastName: "User",
             email: "demo@splitlease.com",
-            householdId: 1,
+            householdIds: [1],
         })
     })
 

@@ -1,39 +1,36 @@
+const sinon = require("sinon");
 const chai = require("chai");
 const chaiHttp = require("chai-http");
 
 const recurringBills = require("../services/recurringBillService");
-const expenses = require("../services/expenseService");
 const app = require("../app");
 
 chai.use(chaiHttp);
 const { expect } = chai;
 
 const bill = {
-  id: "recurring-10000",
+  id: "507f1f77bcf86cd799439011",
   householdId: 1,
   name: "Rent",
+  description: "Apartment rent",
   amount: 1200,
+  payerId: 1,
   frequency: "monthly",
-  paidByMemberIds: [],
+  active: true,
+  lastChargedPeriod: "2026-12",
 };
 
 describe("Recurring bill routes", () => {
-  const original = {
-    listBills: recurringBills.listRecurringBills,
-    createBill: recurringBills.createRecurringBill,
-    listExpenses: expenses.listHouseholdExpenses,
-    settle: expenses.settleExpense,
-  };
+  const originalListBills = recurringBills.listRecurringBills;
+  const originalCreateBill = recurringBills.createRecurringBill;
 
   afterEach(() => {
-    recurringBills.listRecurringBills = original.listBills;
-    recurringBills.createRecurringBill = original.createBill;
-    expenses.listHouseholdExpenses = original.listExpenses;
-    expenses.settleExpense = original.settle;
+    recurringBills.listRecurringBills = originalListBills;
+    recurringBills.createRecurringBill = originalCreateBill;
   });
 
   it("lists recurring bills", async () => {
-    recurringBills.listRecurringBills = () => ({ bills: [bill] });
+    recurringBills.listRecurringBills = async () => ({ bills: [bill] });
 
     const response = await chai
       .request(app)
@@ -43,58 +40,71 @@ describe("Recurring bill routes", () => {
     expect(response.body.bills).to.deep.equal([bill]);
   });
 
-  it("creates a recurring bill", async () => {
-    recurringBills.createRecurringBill = () => ({ bill });
+  it("validates and creates a recurring bill", async () => {
+    const createBill = sinon.stub().resolves({ bill });
+    recurringBills.createRecurringBill = createBill;
 
     const response = await chai
       .request(app)
       .post("/api/households/1/recurring-bills")
-      .send({ name: "Rent", amount: "1200", frequency: "monthly" });
+      .send({
+        name: "Rent",
+        description: "Apartment rent",
+        amount: "1200.00",
+        payerId: 1,
+        frequency: "monthly",
+      });
 
     expect(response).to.have.status(201);
     expect(response.body.bill).to.deep.equal(bill);
+    expect(createBill.calledWith(1, {
+      name: "Rent",
+      description: "Apartment rent",
+      amount: 1200,
+      payerId: 1,
+      frequency: "monthly",
+    })).to.equal(true);
   });
 
-  [
-    ["amount", { amount: "Amount must be greater than zero" }],
-    ["frequency", { frequency: "Frequency must be monthly" }],
-  ].forEach(([field, errors]) => {
-    it(`returns 400 for an invalid ${field}`, async () => {
-      recurringBills.createRecurringBill = () => ({ errors });
-
-      const response = await chai
-        .request(app)
-        .post("/api/households/1/recurring-bills")
-        .send({});
-
-      expect(response).to.have.status(400);
-      expect(response.body.errors).to.deep.equal(errors);
-    });
-  });
-
-  it("lists household expenses", async () => {
-    expenses.listHouseholdExpenses = async () => ({
-      expenses: [{ id: "mock-10", name: "Television" }],
-      members: [{ id: 1, firstName: "Ana", lastName: "Lopez" }],
-    });
-
-    const response = await chai.request(app).get("/api/households/1/expenses");
-
-    expect(response).to.have.status(200);
-    expect(response.body.expenses).to.have.length(1);
-  });
-
-  it("settles an expense", async () => {
-    expenses.settleExpense = async () => ({
-      expense: { id: "mock-10", paidByMemberIds: [1, 2] },
-    });
+  it("rejects a non-positive amount before calling the service", async () => {
+    const createBill = sinon.stub();
+    recurringBills.createRecurringBill = createBill;
 
     const response = await chai
       .request(app)
-      .post("/api/households/1/expenses/mock-10/settlements")
-      .send({ memberId: 2 });
+      .post("/api/households/1/recurring-bills")
+      .send({
+        name: "Rent",
+        amount: "0",
+        payerId: 1,
+        frequency: "monthly",
+      });
 
-    expect(response).to.have.status(200);
-    expect(response.body.expense.paidByMemberIds).to.deep.equal([1, 2]);
+    expect(response).to.have.status(400);
+    expect(response.body.errors).to.deep.equal({
+      amount: "Amount must be greater than zero",
+    });
+    expect(createBill.called).to.equal(false);
+  });
+
+  it("rejects a non-monthly frequency before calling the service", async () => {
+    const createBill = sinon.stub();
+    recurringBills.createRecurringBill = createBill;
+
+    const response = await chai
+      .request(app)
+      .post("/api/households/1/recurring-bills")
+      .send({
+        name: "Rent",
+        amount: "1200.00",
+        payerId: 1,
+        frequency: "weekly",
+      });
+
+    expect(response).to.have.status(400);
+    expect(response.body.errors).to.deep.equal({
+      frequency: "Frequency must be monthly",
+    });
+    expect(createBill.called).to.equal(false);
   });
 });

@@ -1,0 +1,26 @@
+const Asset = require("../models/Asset");
+
+const toAssetDto = (asset) => ({
+  id: asset._id.toString(),
+  asset_name: asset.name,
+  description: asset.description,
+  price: asset.price,
+  current_value: asset.currentValue,
+  date: asset.datePurchased,
+  paidBy: asset.paidBy.join(", "),
+  household_id: asset.householdId,
+  owner_id: asset.ownerId,
+  image: asset.image,
+});
+
+const createAsset = async (data, AssetModel = Asset) => {
+  const saved = await AssetModel.create(data);
+  return toAssetDto(saved);
+};
+
+const listHouseholdAssets = async (householdId, AssetModel = Asset) => {
+  const assets = await AssetModel.find({ householdId }).sort({ createdAt: -1 });
+  return assets.map(toAssetDto);
+};
+
+module.exports = { createAsset, listHouseholdAssets, toAssetDto };
