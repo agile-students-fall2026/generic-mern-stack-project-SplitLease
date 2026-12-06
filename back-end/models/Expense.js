@@ -59,6 +59,15 @@ const expenseSchema = new mongoose.Schema(
       type: [splitSchema],
       default: [],
     },
+     recurringBillId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "RecurringBill",
+        default: null,
+    },
+        chargePeriod: {
+        type: String,
+        default: null,
+    },
   },
   {
     timestamps: true,
@@ -66,5 +75,12 @@ const expenseSchema = new mongoose.Schema(
 );
 
 expenseSchema.index({ householdId: 1, createdAt: -1 });
+expenseSchema.index(
+  { recurringBillId: 1, chargePeriod: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { recurringBillId: { $type: "objectId" } },
+  },
+);
 
 module.exports = mongoose.model("Expense", expenseSchema);

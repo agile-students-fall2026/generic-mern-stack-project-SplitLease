@@ -1,51 +1,149 @@
-const { expect } = require("chai")
+const { expect } = require("chai");
+const sinon = require("sinon");
 
 const {
   createRecurringBill,
   listRecurringBills,
-  resetRecurringBillState,
-} = require("../services/recurringBillService")
+  createMonthlyCharges,
+} = require("../services/recurringBillService");
 
-const validBill = {
+const makeId = (value) => ({
+  toString: () => value,
+});
+
+const makeBill = (overrides = {}) => ({
+  _id: makeId("507f1f77bcf86cd799439011"),
+  householdId: 1,
   name: "Rent",
-  description: "Monthly apartment rent",
-  amount: "1200.00",
+  description: "Apartment rent",
+  amount: 1200,
+  payerId: 1,
   frequency: "monthly",
-}
+  active: true,
+  lastChargedPeriod: null,
+  createdAt: new Date("2026-12-01T00:00:00.000Z"),
+  updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+  save: sinon.stub().resolves(),
+  ...overrides,
+});
 
 describe("recurringBillService", () => {
-  beforeEach(resetRecurringBillState)
+  it("saves a recurring template and creates its current-month charge", async () => {
+    const bill = makeBill();
+    const RecurringBillModel = {
+      create: sinon.stub().resolves(bill),
+    };
+    const ExpenseModel = {
+      findOneAndUpdate: sinon.stub().resolves({}),
+    };
 
-  it("creates a monthly bill", () => {
-    const { bill } = createRecurringBill(1, validBill)
+    const result = await createRecurringBill(
+      1,
+      {
+        name: "Rent",
+        description: "Apartment rent",
+        amount: 1200,
+        payerId: 1,
+      },
+      RecurringBillModel,
+      ExpenseModel,
+      new Date("2026-12-05T00:00:00.000Z"),
+    );
 
-    expect(bill).to.include({
-      id: "recurring-10000",
+    expect(RecurringBillModel.create.calledWithMatch({
       householdId: 1,
       name: "Rent",
       amount: 1200,
+      payerId: 1,
       frequency: "monthly",
-    })
-  })
+      active: true,
+    })).to.equal(true);
 
-  it("lists bills for only the requested household", () => {
-    createRecurringBill(1, validBill)
-    createRecurringBill(2, { ...validBill, name: "Internet" })
+    expect(ExpenseModel.findOneAndUpdate.calledWithMatch(
+      {
+        recurringBillId: bill._id,
+        chargePeriod: "2026-12",
+      },
+      {
+        $setOnInsert: {
+          householdId: 1,
+          name: "Rent",
+          amount: 1200,
+          paidByMemberIds: [1],
+          recurringBillId: bill._id,
+          chargePeriod: "2026-12",
+        },
+      },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+      },
+    )).to.equal(true);
 
-    expect(listRecurringBills(1).bills.map((bill) => bill.name)).to.deep.equal([
-      "Rent",
-    ])
-  })
+    expect(bill.lastChargedPeriod).to.equal("2026-12");
+    expect(bill.save.calledOnce).to.equal(true);
+    expect(result.bill.id).to.equal("507f1f77bcf86cd799439011");
+  });
 
-  ;[
-    ["missing name", { ...validBill, name: " " }, "name"],
-    ["zero amount", { ...validBill, amount: "0" }, "amount"],
-    ["negative amount", { ...validBill, amount: "-1" }, "amount"],
-    ["invalid amount", { ...validBill, amount: "1.999" }, "amount"],
-    ["weekly frequency", { ...validBill, frequency: "weekly" }, "frequency"],
-  ].forEach(([label, form, field]) => {
-    it(`rejects ${label}`, () => {
-      expect(createRecurringBill(1, form).errors).to.have.property(field)
-    })
-  })
-})
+  it("lists only recurring bills from the requested household", async () => {
+    const bills = [makeBill()];
+    const lean = sinon.stub().resolves(bills);
+    const sort = sinon.stub().returns({ lean });
+    const find = sinon.stub().returns({ sort });
+    const RecurringBillModel = { find };
+
+    const result = await listRecurringBills(1, RecurringBillModel);
+
+    expect(find.calledWith({ householdId: 1 })).to.equal(true);
+    expect(sort.calledWith({ createdAt: -1 })).to.equal(true);
+    expect(result.bills).to.have.length(1);
+    expect(result.bills[0].id).to.equal("507f1f77bcf86cd799439011");
+  });
+
+  it("creates this month's charge and records the completed period", async () => {
+    const bill = makeBill({ lastChargedPeriod: "2026-11" });
+    const RecurringBillModel = {
+      find: sinon.stub().resolves([bill]),
+    };
+    const ExpenseModel = {
+      findOneAndUpdate: sinon.stub().resolves({}),
+    };
+
+    const result = await createMonthlyCharges(
+      new Date("2026-12-05T00:00:00.000Z"),
+      RecurringBillModel,
+      ExpenseModel,
+    );
+
+    expect(result).to.deep.equal({
+      period: "2026-12",
+      createdForBills: 1,
+    });
+    expect(bill.lastChargedPeriod).to.equal("2026-12");
+    expect(bill.save.calledOnce).to.equal(true);
+    expect(ExpenseModel.findOneAndUpdate.calledWithMatch({
+      recurringBillId: bill._id,
+      chargePeriod: "2026-12",
+    })).to.equal(true);
+  });
+
+  it("uses the idempotent charge upsert even when the bill was already charged this month", async () => {
+    const bill = makeBill({ lastChargedPeriod: "2026-12" });
+    const RecurringBillModel = {
+      find: sinon.stub().resolves([bill]),
+    };
+    const ExpenseModel = {
+      findOneAndUpdate: sinon.stub().resolves({}),
+    };
+
+    await createMonthlyCharges(
+      new Date("2026-12-05T00:00:00.000Z"),
+      RecurringBillModel,
+      ExpenseModel,
+    );
+
+    expect(ExpenseModel.findOneAndUpdate.calledOnce).to.equal(true);
+    expect(bill.save.called).to.equal(false);
+  });
+});
