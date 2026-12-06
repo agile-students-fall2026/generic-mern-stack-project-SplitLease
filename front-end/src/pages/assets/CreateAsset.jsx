@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import SplitLeaseLogo from "../../assets/splitlease-blank-background-logo.png";
 import axios from "axios";
 import "./CreateAsset.css";
-import HeaderButtons from '../../components/Header';
+import HeaderButtons from "../../components/Header";
+import { getCurrentUser } from "../login/authApi";
 
 const API_URL = "http://localhost:3000";
 
@@ -56,6 +57,8 @@ const CreateAsset = () => {
     data.append("price", formData.price);
     data.append("date", formData.date);
     data.append("paidBy", formData.paidBy);
+    data.append("householdId", getCurrentUser()?.householdId ?? "");
+
     if (image) data.append("image", image);
 
     axios
@@ -93,7 +96,7 @@ const CreateAsset = () => {
           Back
         </button>
       </div> */}
-      <HeaderButtons backTo="/household"/>
+      <HeaderButtons backTo="/household" />
 
       <main className="form-main-container">
         <form className="asset-form" onSubmit={handleSubmit}>
