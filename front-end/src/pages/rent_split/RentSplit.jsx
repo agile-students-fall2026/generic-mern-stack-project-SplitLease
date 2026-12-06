@@ -40,6 +40,13 @@ const RentSplit = () => {
         const data = await getRentSplitMembers(householdId)
 
         setMembers(data.members)
+
+        if (data.rentSplit) {
+          setTotalRent(data.rentSplit.totalRent.toFixed(2))
+          applyResult(data.rentSplit)
+          return
+        }
+
         setAmounts(
           data.members.reduce(
             (currentAmounts, member) => ({
@@ -169,7 +176,7 @@ const RentSplit = () => {
               onClick={handleEvenSplit}
               disabled={calculating}
             >
-              Split Evenly
+              Save Even Split
             </button>
 
             <button type="submit" disabled={calculating}>

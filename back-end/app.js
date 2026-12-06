@@ -29,6 +29,7 @@ const {
 const {
   createRecurringBillValidators,
 } = require("./validators/recurringBillValidators");
+const { rentSplitValidators } = require("./validators/rentSplitValidators");
 
 const app = express();
 
@@ -350,7 +351,7 @@ app.post(
 
 app.get("/api/households/:householdId/rent-split", async (req, res, next) => {
   try {
-    const result = await rentSplitService.getRentSplitMembers(
+    const result = await rentSplitService.getSavedRentSplit(
       req.params.householdId,
     );
 
@@ -364,26 +365,30 @@ app.get("/api/households/:householdId/rent-split", async (req, res, next) => {
   }
 });
 
-app.post("/api/households/:householdId/rent-split", async (req, res, next) => {
-  try {
-    const result = await rentSplitService.calculateRentSplit(
-      req.params.householdId,
-      req.body || {},
-    );
+app.post(
+  "/api/households/:householdId/rent-split",
+  rentSplitValidators,
+  async (req, res, next) => {
+    try {
+      const result = await rentSplitService.saveRentSplit(
+        req.params.householdId,
+        req.body || {},
+      );
 
-    if (result.errors) {
-      return res.status(400).json({ errors: result.errors });
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors });
+      }
+
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
+
+      return res.json(result);
+    } catch (error) {
+      return next(error);
     }
-
-    if (result.error) {
-      return res.status(result.status).json({ error: result.error });
-    }
-
-    return res.json(result);
-  } catch (error) {
-    return next(error);
-  }
-});
+  },
+);
 
 app.get(
   "/api/households/:householdId/expenses",
