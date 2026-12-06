@@ -1,5 +1,5 @@
 const fs = require("fs");
-const { body, validationResult } = require("express-validator");
+const { body, param, query, validationResult } = require("express-validator");
 const members = require("../mock-data/members.json");
 
 const isLeapYear = (year) =>
@@ -132,4 +132,18 @@ const createAssetValidators = [
   rejectAssetErrors,
 ];
 
-module.exports = { createAssetValidators, checkDate, checkPaidBy };
+const listAssetValidators = [
+  param("householdId")
+    .isInt({ min: 1 })
+    .withMessage("householdId must be a positive integer.")
+    .toInt(),
+
+  query("memberId")
+    .isInt({ min: 1 })
+    .withMessage("memberId must be a positive integer.")
+    .toInt(),
+
+  rejectAssetErrors,
+];
+
+module.exports = { createAssetValidators, listAssetValidators, checkDate, checkPaidBy };
