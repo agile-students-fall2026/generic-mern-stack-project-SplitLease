@@ -45,7 +45,7 @@ const ExpenseList = () => {
 
     return member
       ? `${member.firstName} ${member.lastName}`
-      : "Unknown member"
+      : `Member #${memberId}`
   }
 
   useEffect(() => {
@@ -58,7 +58,7 @@ const ExpenseList = () => {
       try {
         const data = await getHouseholdExpenses(householdId)
         setExpenses(data.expenses)
-        setMembers(data.members)
+        setMembers(data.members ?? [])
       } catch {
         setPageError("Could not load household expenses. Please try again.")
       } finally {
