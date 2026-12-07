@@ -8,8 +8,6 @@ const router = express.Router();
 const {
   createAssetValidators,
   listAssetValidators,
-  checkDate,
-  checkPaidBy,
 } = require("../validators/assetValidators");
 const { createAsset, listHouseholdAssets } = require("./assetService");
 
@@ -114,67 +112,6 @@ router.get("/api/members", async (req, res) => {
   }
 });
 
-const checkName = (value) => {
-  const name = String(value ?? "").trim();
-  if (name === "") return "Asset name is required.";
-  if (name.length > 100) return "Asset name cannot exceed 100 characters.";
-  return null;
-};
-
-const checkPrice = (value) => {
-  const price = String(value ?? "").trim();
-  if (price === "") return "Price is required.";
-  if (price.startsWith("-")) return "Price cannot be negative.";
-  if (!/^\d+(\.\d+)?$/.test(price)) return "Price must be a number.";
-  if (!/^\d+(\.\d{1,2})?$/.test(price)) {
-    return "Price can have at most two decimal places.";
-  }
-  return null;
-};
-
-const checkDescription = (value) => {
-  const description = String(value ?? "").trim();
-  if (description.length > 200) {
-    return "Description cannot exceed 200 characters.";
-  }
-  return null;
-};
-
-const validateAsset = async (req, res, next) => {
-  const body = req.body || {};
-  const errors = {};
-
-  const nameError = checkName(body.name);
-  if (nameError) errors.name = nameError;
-
-  const priceError = checkPrice(body.price);
-  if (priceError) errors.price = priceError;
-
-  const dateError = checkDate(body.date);
-  if (dateError) errors.date = dateError;
-
-  const descriptionError = checkDescription(body.description);
-  if (descriptionError) errors.description = descriptionError;
-
-  try {
-    const result = checkPaidBy(body.paidBy, await getMembers());
-    if (result.error) errors.paidBy = result.error;
-    else req.paidByNames = result.names;
-  } catch (err) {
-    console.error("Error getting members:", err.message);
-    errors.paidBy = "Could not load the member list. Please try again.";
-  }
-
-  if (req.imageError) errors.image = req.imageError;
-
-  if (Object.keys(errors).length > 0) {
-    if (req.file) fs.unlink(req.file.path, () => {});
-    return res.status(400).json({ status: "error", errors: errors });
-  }
-
-  next();
-};
-
 const addedAssets = [];
 const localAssets = require("../mock-data/assets.json");
 const getAssets = () => [...addedAssets, ...localAssets];
@@ -243,4 +180,4 @@ router.post(
   },
 );
 
-module.exports = { router, getAssets, removeAsset, uploadImage, validateAsset };
+module.exports = { router, getAssets, removeAsset, uploadImage };

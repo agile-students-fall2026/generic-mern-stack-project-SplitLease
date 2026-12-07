@@ -25,8 +25,8 @@ describe("DELETE /api/assets/:id", () => {
     expect(res.body.status).to.equal("success");
     expect(res.body.deletedId).to.equal(1);
 
-    const after = await chai.request(app).get("/api/assets/1");
-    expect(after).to.have.status(404);
+    const { getAssets } = require("../services/purchase_asset");
+    expect(getAssets().some((a) => a.id === 1)).to.be.false;
   });
 
   it("returns 404 for an asset that does not exist", async () => {
@@ -39,7 +39,7 @@ describe("DELETE /api/assets/:id", () => {
     const res = await deleteAsset(1, { memberId: 4 });
     expect(res).to.have.status(403);
 
-    const after = await chai.request(app).get("/api/assets/1");
-    expect(after).to.have.status(200);
+    const { getAssets } = require("../services/purchase_asset");
+    expect(getAssets().some((a) => a.id === 1)).to.be.true;
   });
 });
