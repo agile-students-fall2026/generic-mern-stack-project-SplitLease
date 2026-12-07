@@ -15,4 +15,15 @@ const signToken = (user) => {
   });
 };
 
-module.exports = { signToken };
+// Checks a token from the Authorization header. Returns its payload, or throws if it is invalid or expired.
+const verifyToken = (token) => {
+  const secret = process.env.JWT_SECRET;
+
+  if (!secret) {
+    throw new Error("JWT_SECRET is not configured");
+  }
+
+  return jwt.verify(token, secret);
+};
+
+module.exports = { signToken, verifyToken };
