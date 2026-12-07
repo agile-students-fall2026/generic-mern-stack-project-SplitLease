@@ -46,6 +46,18 @@ const HouseholdDashboard = () => {
     fetchProtocols();
   }, [householdId]);
 
+  const memberId = currentUser?.id;
+  const [assetCount, setAssetCount] = useState(null);
+
+  useEffect(() => {
+    if (!householdId || !memberId) return;
+
+    axios
+      .get(`/api/households/${householdId}/assets`, { params: { memberId } })
+      .then((response) => setAssetCount(response.data.length))
+      .catch((error) => console.error("Error fetching asset count:", error));
+  }, [householdId, memberId]);
+
   const getAssetOwnerId = (asset) => 
     asset.owner_id !== undefined ? asset.owner_id : (asset.paid_by ?? null);
     
@@ -193,13 +205,13 @@ const HouseholdDashboard = () => {
             >
               View Assets Page
             </button>
-            <p className="assetQuickInfo"># of Assets: 5</p>
             <button
               className="primaryButton"
               onClick={() => navigate("/assets/create")}
             >
               Quick Create Asset
             </button>
+            <p className="assetQuickInfo"># of Assets: {assetCount ?? "–"}</p>
           </div>
         </div>
 

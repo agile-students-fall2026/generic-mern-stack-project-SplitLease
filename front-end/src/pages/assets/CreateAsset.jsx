@@ -6,7 +6,7 @@ import "./CreateAsset.css";
 import HeaderButtons from "../../components/Header";
 import { getCurrentUser } from "../login/authApi";
 
-const API_URL = "http://localhost:3000";
+const API_URL = "";
 
 const CreateAsset = () => {
   const navigate = useNavigate();

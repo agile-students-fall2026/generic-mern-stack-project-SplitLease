@@ -146,6 +146,11 @@ body,
   margin-top: 12px;
 }
 
+.assetQuickInfo {
+  text-align: center;
+  margin: 4px 0 0;
+}
+
 .viewsAssetsButton {
   /* background-color: #7796CB; */
   width: 50%;

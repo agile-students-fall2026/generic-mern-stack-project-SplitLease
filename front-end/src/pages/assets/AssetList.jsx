@@ -63,9 +63,8 @@ const AssetList = () => {
 
   return (
     <div className="asset-page-container">
-      <Header page_title="Assets" backTo="/household" />
-
       <main className="mainContainer">
+        <Header page_title="Assets" backTo="/household" />
         {/* Outer box */}
 
         <div className="action-container">
