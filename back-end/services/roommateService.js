@@ -1,16 +1,6 @@
-// const axios = require("axios")
+const User = require("../models/User");
 
-const localMembers = require("../mock-data/members.json");
-
-const loadLocalMembers = async () => localMembers;
-
-// const loadMockarooMembers = async () => {
-//     const response = await axios.get(process.env.MOCKAROO_MEMBERS_API_URL)
-//     return response.data
-// }
-
-// The mock API has no balance data yet, so every roommate starts settled.
-// Once balances are stored, this can return { memberId: amountOwed } for the household.
+// used when no balance check is passed in, so every roommate counts as settled
 const loadNoBalances = async () => ({});
 
 const toId = (value) => {
@@ -18,13 +8,12 @@ const toId = (value) => {
   return Number.isInteger(id) ? id : null;
 };
 
-// Removes a roommate from a household once their move-out is settled.
+// Removes a roommate from a household in MongoDB once their balance is settled.
+// Household membership is the householdIds list saved on each user.
 // Returns { removed } on success, or { status, error } when the removal is not allowed.
-// Nothing is saved until the database is added.
 const removeRoommate = async (
   { householdId, memberId, requesterId } = {},
-  loadMembers = loadLocalMembers,
-  loadBalances = loadNoBalances,
+  { UserModel = User, loadBalances = loadNoBalances } = {},
 ) => {
   const houseId = toId(householdId);
   const roommateId = toId(memberId);
@@ -44,20 +33,17 @@ const removeRoommate = async (
     };
   }
 
-  const members = await loadMembers();
   const inHousehold = (id) =>
-    members.find(
-      (member) => member.id === id && member.household_ids.includes(houseId),
-    );
+    UserModel.findOne({ memberId: id, householdIds: houseId }).lean();
 
-  if (!inHousehold(removerId)) {
+  if (!(await inHousehold(removerId))) {
     return {
       status: 403,
       error: "Only members of this household can remove roommates",
     };
   }
 
-  const roommate = inHousehold(roommateId);
+  const roommate = await inHousehold(roommateId);
 
   if (!roommate) {
     return {
@@ -72,15 +58,20 @@ const removeRoommate = async (
   if (owed !== 0) {
     return {
       status: 409,
-      error: `${roommate.first_name} still has an outstanding balance of $${Math.abs(owed).toFixed(2)}. Settle it before removing them.`,
+      error: `${roommate.firstName} still has an outstanding balance of $${Math.abs(owed).toFixed(2)}. Settle it before removing them.`,
     };
   }
 
+  await UserModel.updateOne(
+    { memberId: roommateId },
+    { $pull: { householdIds: houseId } },
+  );
+
   return {
     removed: {
-      id: roommate.id,
-      firstName: roommate.first_name,
-      lastName: roommate.last_name,
+      id: roommate.memberId,
+      firstName: roommate.firstName,
+      lastName: roommate.lastName,
       householdId: houseId,
     },
   };

@@ -21,6 +21,7 @@ const expenseService = require("./services/expenseService");
 const rentSplitService = require("./services/rentSplitService");
 const paymentService = require("./services/paymentService");
 const { settlePaymentValidators } = require("./validators/paymentValidators");
+const { removeRoommateValidators } = require("./validators/roommateValidators");
 const deleteAssetRouter = require("./services/delete_asset");
 const { router: itemValueRouter } = require("./services/item_value");
 const { createMoveOutRouter } = require("./services/move_out");
@@ -140,13 +141,25 @@ app.post("/api/households", (req, res) => {
 
 app.delete(
   "/api/households/:householdId/members/:memberId",
+  requireAuth,
+  removeRoommateValidators,
   async (req, res, next) => {
     try {
-      const result = await roommateService.removeRoommate({
-        householdId: req.params.householdId,
-        memberId: req.params.memberId,
-        requesterId: (req.body || {}).requesterId,
-      });
+      // the person removing is whoever is logged in, taken from their JWT
+      const result = await roommateService.removeRoommate(
+        {
+          householdId: req.params.householdId,
+          memberId: req.params.memberId,
+          requesterId: req.user.id,
+        },
+        {
+          // block the removal while the roommate still owes or is owed money
+          loadBalances: async (householdId) =>
+            Object.fromEntries(
+              getBalances(householdId).map((b) => [b.memberId, b.owes]),
+            ),
+        },
+      );
 
       if (result.error) {
         return res.status(result.status).json({ error: result.error });
