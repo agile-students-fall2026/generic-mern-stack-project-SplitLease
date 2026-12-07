@@ -20,6 +20,8 @@ const roommateService = require("./services/roommateService");
 const recurringBillService = require("./services/recurringBillService");
 const expenseService = require("./services/expenseService");
 const rentSplitService = require("./services/rentSplitService");
+const paymentService = require("./services/paymentService");
+const { settlePaymentValidators } = require("./validators/paymentValidators");
 const deleteAssetRouter = require("./services/delete_asset");
 const { router: itemValueRouter } = require("./services/item_value");
 const { createMoveOutRouter } = require("./services/move_out");
@@ -160,7 +162,14 @@ app.delete(
   },
 );
 
+// settled payments, loaded from MongoDB when the server starts and kept in sync on every settle
 const payments = [];
+
+const loadSavedPayments = async () => {
+  const saved = await paymentService.listPayments();
+  payments.splice(0, payments.length, ...saved);
+  return saved.length;
+};
 
 const getBalances = (householdId) => {
   const householdMembers = members.filter((m) =>
@@ -256,54 +265,56 @@ app.get("/api/households/:householdId/debts", (req, res) => {
   res.json({ householdId, debts: getDebts(householdId) });
 });
 
-app.post("/api/households/:householdId/settle", (req, res) => {
-  const body = req.body || {};
-  const householdId = Number(req.params.householdId);
-  const fromMemberId = Number(body.fromMemberId);
-  const toMemberId = Number(body.toMemberId);
-  const amount = Math.round(Number(body.amount) * 100) / 100;
+app.post(
+  "/api/households/:householdId/settle",
+  settlePaymentValidators,
+  async (req, res) => {
+    // express-validator already turned these into numbers
+    const { householdId } = req.params;
+    const { fromMemberId, toMemberId } = req.body;
+    const amount = Math.round(req.body.amount * 100) / 100;
 
-  if (fromMemberId === toMemberId) {
-    return res.status(400).json({ error: "You cannot pay yourself" });
-  }
+    const balances = getBalances(householdId);
+    const payer = balances.find((b) => b.memberId === fromMemberId);
+    const payee = balances.find((b) => b.memberId === toMemberId);
 
-  if (!(amount > 0)) {
-    return res.status(400).json({ error: "amount must be a positive number" });
-  }
+    if (!payer || !payee) {
+      return res
+        .status(404)
+        .json({ error: "Both people must be members of this household" });
+    }
+    if (payer.owes <= 0) {
+      return res
+        .status(400)
+        .json({ error: `${payer.name} does not owe anything` });
+    }
+    if (amount > payer.owes) {
+      return res
+        .status(400)
+        .json({ error: `${payer.name} only owes $${payer.owes.toFixed(2)}` });
+    }
 
-  const balances = getBalances(householdId);
-  const payer = balances.find((b) => b.memberId === fromMemberId);
-  const payee = balances.find((b) => b.memberId === toMemberId);
+    try {
+      const payment = await paymentService.savePayment(householdId, {
+        fromMemberId,
+        toMemberId,
+        amount,
+      });
+      payments.push(payment);
 
-  if (!payer || !payee) {
-    return res
-      .status(404)
-      .json({ error: "Both people must be members of this household" });
-  }
-  if (payer.owes <= 0) {
-    return res
-      .status(400)
-      .json({ error: `${payer.name} does not owe anything` });
-  }
-  if (amount > payer.owes) {
-    return res
-      .status(400)
-      .json({ error: `${payer.name} only owes $${payer.owes.toFixed(2)}` });
-  }
-  payments.push({ householdId, fromMemberId, toMemberId, amount });
-
-  res.status(201).json({
-    status: "success",
-    message: `${payer.name} paid ${payee.name} $${amount.toFixed(2)}`,
-    payment: {
-      householdId,
-      fromMemberId,
-      toMemberId,
-      amount,
-      settledAt: new Date().toISOString(),
-    },
-  });
-});
+      return res.status(201).json({
+        status: "success",
+        message: `${payer.name} paid ${payee.name} $${amount.toFixed(2)}`,
+        payment,
+      });
+    } catch (error) {
+      console.error(error);
+      return res
+        .status(502)
+        .json({ error: "Could not save the payment, please try again" });
+    }
+  },
+);
 
 app.get(
   "/api/households/:householdId/members/:memberId/balance",
@@ -456,5 +467,7 @@ app.use((error, req, res, next) => {
 });
 
 app.use(express.static(path.join(__dirname, "../front-end/dist")));
+
+app.loadSavedPayments = loadSavedPayments;
 
 module.exports = app;
