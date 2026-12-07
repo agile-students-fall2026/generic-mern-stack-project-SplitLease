@@ -1,102 +1,158 @@
-const chai = require("chai")
-const expect = chai.expect
-const { getHouseholdActivity } = require("../services/activityService")
+const chai = require("chai");
+const sinon = require("sinon");
+
+const expect = chai.expect;
+const { getHouseholdActivity } = require("../services/activityService");
+
+const makeUserModel = (users) => {
+  const lean = sinon.stub().resolves(users);
+  const select = sinon.stub().returns({ lean });
+  const find = sinon.stub().returns({ select });
+
+  return {
+    find,
+    select,
+    lean,
+  };
+};
+
+const makeExpenseModel = (expenses) => {
+  const lean = sinon.stub().resolves(expenses);
+  const sort = sinon.stub().returns({ lean });
+  const find = sinon.stub().returns({ sort });
+
+  return {
+    find,
+    sort,
+    lean,
+  };
+};
 
 describe("getHouseholdActivity", () => {
-  const now = new Date(2026, 10, 17)
+  it("loads only the requested household's members and expenses", async () => {
+    const UserModel = makeUserModel([
+      {
+        memberId: 1,
+        firstName: "Demo",
+        lastName: "User",
+      },
+    ]);
+    const ExpenseModel = makeExpenseModel([
+      {
+        _id: "expense-1",
+        householdId: 1,
+        name: "Groceries",
+        amount: 85.5,
+        kind: "one-time",
+        paidByMemberIds: [1],
+        createdAt: new Date("2026-11-07T12:00:00.000Z"),
+      },
+    ]);
 
-  it("returns only current-month bills in currentMonthBills", async () => {
-    const loadData = async () => ({
+    const result = await getHouseholdActivity(1, UserModel, ExpenseModel);
+
+    sinon.assert.calledWithExactly(UserModel.find, {
+      householdIds: 1,
+    });
+    sinon.assert.calledWithExactly(
+      UserModel.select,
+      "memberId firstName lastName",
+    );
+    sinon.assert.calledWithExactly(ExpenseModel.find, {
+      householdId: 1,
+    });
+    sinon.assert.calledWithExactly(ExpenseModel.sort, {
+      createdAt: -1,
+    });
+
+    expect(result).to.deep.equal({
       members: [
-        { id: 1, household_id: 1 },
-        { id: 2, household_id: 1 },
+        {
+          id: 1,
+          first_name: "Demo",
+          last_name: "User",
+        },
       ],
       activity: [
         {
-          id: 1,
+          id: "expense-1",
           household_id: 1,
-          date: "2026-11-10",
-          type: "bill",
           paid_by: 1,
-        },
-        {
-          id: 2,
-          household_id: 1,
-          date: "2026-10-10",
-          type: "bill",
-          paid_by: 1,
-        },
-        {
-          id: 3,
-          household_id: 1,
-          date: "2026-11-12",
+          date: "2026-11-07",
           type: "expense",
-          paid_by: 2,
+          name: "Groceries",
+          amount: 85.5,
         },
       ],
-    })
+    });
+  });
 
-    const result = await getHouseholdActivity(1, now, loadData)
+  it("maps recurring expense charges to bill activity", async () => {
+    const UserModel = makeUserModel([]);
+    const ExpenseModel = makeExpenseModel([
+      {
+        _id: "expense-2",
+        householdId: 1,
+        name: "Electricity",
+        amount: 120,
+        kind: "recurring",
+        paidByMemberIds: [2],
+        createdAt: new Date("2026-11-03T12:00:00.000Z"),
+      },
+    ]);
 
-    expect(result.currentMonthBills).to.have.lengthOf(1)
-    expect(result.currentMonthBills[0].id).to.equal(1)
-  })
+    const result = await getHouseholdActivity(1, UserModel, ExpenseModel);
 
-  it("returns all valid activity in the household history", async () => {
-  const loadData = async () => ({
-    members: [
-      { id: 1, household_id: 1 },
-      { id: 2, household_id: 1 },
-      { id: 3, household_id: 2 },
-    ],
-    activity: [
+    expect(result.activity).to.deep.equal([
+      {
+        id: "expense-2",
+        household_id: 1,
+        paid_by: 2,
+        date: "2026-11-03",
+        type: "bill",
+        name: "Electricity",
+        amount: 120,
+      },
+    ]);
+  });
+
+  it("never returns member passwords, password hashes, or email addresses", async () => {
+    const UserModel = makeUserModel([
+      {
+        memberId: 1,
+        firstName: "Demo",
+        lastName: "User",
+        email: "demo@splitlease.com",
+        password: "not-for-clients",
+        passwordHash: "bcrypt-hash-not-for-clients",
+      },
+    ]);
+    const ExpenseModel = makeExpenseModel([]);
+
+    const result = await getHouseholdActivity(1, UserModel, ExpenseModel);
+
+    expect(result.members).to.deep.equal([
       {
         id: 1,
-        household_id: 1,
-        date: "2026-11-10",
-        type: "bill",
-        paid_by: 1,
+        first_name: "Demo",
+        last_name: "User",
       },
-      {
-        id: 2,
-        household_id: 1,
-        date: "2026-10-15",
-        type: "expense",
-        paid_by: 2,
-      },
-      {
-        id: 3,
-        household_id: 2,
-        date: "2026-11-12",
-        type: "bill",
-        paid_by: 3,
-      },
-      {
-        id: 4,
-        household_id: 1,
-        date: "2026-11-14",
-        type: "payment",
-        paid_by: 99,
-      },
-    ],
-  })
+    ]);
 
-  const now = new Date(2026, 10, 17)
-  const result = await getHouseholdActivity(1, now, loadData)
+    expect(result.members[0]).to.not.have.property("email");
+    expect(result.members[0]).to.not.have.property("password");
+    expect(result.members[0]).to.not.have.property("passwordHash");
+  });
 
-  expect(result.activity.map((entry) => entry.id)).to.deep.equal([1, 2])
-})
+  it("returns empty activity data when the database finds no matching records", async () => {
+    const UserModel = makeUserModel([]);
+    const ExpenseModel = makeExpenseModel([]);
 
-  it("returns empty arrays when the household has no matching data", async () => {
-    const loadData = async () => ({
+    const result = await getHouseholdActivity(99, UserModel, ExpenseModel);
+
+    expect(result).to.deep.equal({
       members: [],
       activity: [],
-    })
-
-    const result = await getHouseholdActivity(99, now, loadData)
-
-    expect(result.members).to.deep.equal([])
-    expect(result.activity).to.deep.equal([])
-    expect(result.currentMonthBills).to.deep.equal([])
-  })
-})
+    });
+  });
+});
