@@ -47,7 +47,34 @@ const registerValidators = [
   rejectValidationErrors,
 ];
 
+// The login page shows one message, so login sends back the first problem as { error }
+const rejectLoginErrors = (req, res, next) => {
+  const result = validationResult(req);
+
+  if (result.isEmpty()) {
+    return next();
+  }
+
+  return res.status(400).json({ error: result.array()[0].msg });
+};
+
+const loginValidators = [
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email and password are required")
+    .bail()
+    .isEmail()
+    .withMessage("Enter a valid email address")
+    .toLowerCase(),
+
+  body("password").notEmpty().withMessage("Email and password are required"),
+
+  rejectLoginErrors,
+];
+
 module.exports = {
   registerValidators,
+  loginValidators,
   rejectValidationErrors,
 };

@@ -12,7 +12,9 @@ const protocolsRouter = require("./services/protocols")
 const { router: purchaseAssetRouter } = require("./services/purchase_asset");
 const editAssetRouter = require("./services/edit_asset");
 const authService = require("./services/authService");
-const { registerValidators } = require("./validators/authValidators");
+const { registerValidators, loginValidators } = require("./validators/authValidators");
+const { signToken } = require("./utils/token");
+const requireAuth = require("./middleware/requireAuth");
 const householdService = require("./services/householdService");
 const roommateService = require("./services/roommateService");
 const recurringBillService = require("./services/recurringBillService");
@@ -81,17 +83,9 @@ app.get("/api/households/:householdId/activity", async (req, res, next) => {
   }
 });
 
-app.post("/api/login", async (req, res, next) => {
-  const { email, password } = req.body || {};
-
-  if (!email || !password) {
-    return res.status(400).json({
-      error: "Email and password are required",
-    });
-  }
-
+app.post("/api/login", loginValidators, async (req, res, next) => {
   try {
-    const user = await authService.loginUser(email, password);
+    const user = await authService.loginUser(req.body.email, req.body.password);
 
     if (!user) {
       return res.status(401).json({
@@ -99,8 +93,22 @@ app.post("/api/login", async (req, res, next) => {
       });
     }
 
-    // mock token for now; real sessions come with the database sprint
-    return res.json({ user, token: `mock-token-${user.id}` });
+    return res.json({ user, token: signToken(user) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Returns the logged-in user. Needs a valid JWT in the Authorization header.
+app.get("/api/me", requireAuth, async (req, res, next) => {
+  try {
+    const user = await authService.getUserById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    return res.json({ user });
   } catch (error) {
     return next(error);
   }
