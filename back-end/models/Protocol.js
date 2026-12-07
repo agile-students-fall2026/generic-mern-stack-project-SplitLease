@@ -2,9 +2,8 @@ const mongoose = require("mongoose");
     const protocolSchema = new mongoose.Schema(
     {
         household_id: {
-          type: String,
+          type: Number,
           required: true,
-          trim: true,
           index: true,
         },
         protocol_name: {
@@ -55,5 +54,5 @@ const mongoose = require("mongoose");
         },
     }
 );
-    
-module.exports = mongoose.model("Protocol", protocolSchema);
+
+module.exports = mongoose.models.Protocol || mongoose.model("Protocol", protocolSchema);

@@ -1,98 +1,190 @@
 const express = require("express");
-const router = express.Router();
+const { body, query, param, validationResult } = require("express-validator");
+const Protocol = require("../models/Protocol");
+const User = require("../models/User");
+const localMembers = require("../mock-data/members.json");
 
-// mock protocols
-let protocols = [
-    {
-        id: 1,
-        protocol_name: "Quiet hours after 11pm",
-        protocol_description: "Keep noise levels down between 11pm and 7am Sunday through Thursday.",
-        proposed_by: "John Doe",
-        approvals: 3,
-        member_count: 4,
-        status: "pending"
-    },
-    {
-        id: 2,
-        protocol_name: "Dishes washed within 24 hours",
-        protocol_description: "Shared sink must be clear, all dishes must be washed within 24 hours",
-        proposed_by: "Alex Smith",
-        approvals: 4,
-        member_count: 4,
-        status: "approved"
-    }
-];
+const router = express.Router();
 
 const calcStatus = (approvals, memberCount) => {
       return approvals >= memberCount ? "approved" : "pending";
 };
 
+ const getMemberCountForHousehold = async (householdId) => {
+    const dbCount = await User.countDocuments({ householdIds: householdId });
+    if (dbCount > 0) {
+        return dbCount;
+    }
+    return localMembers.filter(
+        (m) => Array.isArray(m.household_ids) && m.household_ids.includes(householdId)
+      ).length;
+};
+
+const handleValidationErrors = (req, res, next) => {
+    const errors = validationResult(req);
+    if(!errors.isEmpty()){
+        return res.status(400).json({
+            error: errors.array()[0].msg,
+            errors: errors.array(),
+        });
+    }
+    return next();
+};
+
+const validateListProtocols = [
+    query("household_id")
+        .optional()
+        .isInt({ min: 1 })
+        .withMessage("Household ID must be a positive integer")
+        .toInt(),
+    handleValidationErrors,
+];
+
+const validateProtocolProposal = [
+    body("household_id")
+        .isInt({ min: 1 })
+        .withMessage("Household ID must be a positive integer")
+        .toInt(),
+    body("protocol_name")
+        .trim()
+        .notEmpty()
+        .withMessage("Protocol name is required")
+        .isLength({ max: 100 })
+        .withMessage("Protocol name must be 100 characters or less"),
+    body("protocol_description")
+        .trim()
+        .notEmpty()
+        .withMessage("Protocol description is required")
+        .isLength({ max: 1000 })
+        .withMessage("Protocol description must be 1000 characters or less"),
+    body("proposed_by")
+        .trim()
+        .notEmpty()
+        .withMessage("Proposer is required"),  
+     body("proposed_by_id")
+      .trim()
+      .notEmpty()
+      .withMessage("Proposer ID is required"),
+    handleValidationErrors,
+];
+
+const validateProtocolId = [
+    param("id").isMongoId().withMessage("Invalid protocol ID"),
+      handleValidationErrors,
+];
+const validateApproval = [
+    param("id").isMongoId().withMessage("Invalid protocol ID"),
+    body("approved_by")
+        .trim()
+        .notEmpty()
+        .withMessage("Approver is required"),
+    handleValidationErrors,
+];
+
 // GET /protocols , view all protocols
-router.get("/", (req, res) => {
-    res.status(200).json(protocols);
+router.get("/", validateListProtocols,async (req, res) => {
+    try {
+        const filter =
+            req.query.household_id !== undefined
+            ? { household_id: Number(req.query.household_id) }
+            : {};
+        const protocols = await Protocol.find(filter).sort({ createdAt: -1 });
+        return res.status(200).json(protocols);
+    } catch (err) {
+        console.error("Error fetching protocols:", err);
+        return res.status(500).json({ error: "Failed to fetch protocols." });
+    }
 });
 
 // GET, view single protocol
-router.get("/:id", (req, res) => {
-    const protocolID = parseInt(req.params.id, 10);
-    const protocol = protocols.find((p) => p.id === protocolID)
-
-    if (!protocol){
-        return res.status(404).json({ error: "Protocol not found." });
+router.get("/:id", validateProtocolId, async (req, res) => {
+    try {
+        const protocol = await Protocol.findById(req.params.id);
+        if (!protocol) {
+          return res.status(404).json({ error: "Protocol not found." });
+        }
+        return res.status(200).json(protocol);
+    } catch (err) {
+        console.error("Error fetching protocol:", err);
+        return res.status(500).json({ error: "Failed to fetch protocol." });
     }
-    
-    res.status(200).json(protocol);
 });
+
 
 // POST, proposes a new protocol with validation
-router.post("/", (req, res) => {
-    const { protocol_name, protocol_description, proposed_by } = req.body;
+router.post("/", validateProtocolProposal, async (req, res) => {
+    try {
+        const {
+          household_id,
+          protocol_name,
+          protocol_description,
+          proposed_by,
+          proposed_by_id,
+        } = req.body;
+    
+        const memberCount = await getMemberCountForHousehold(household_id);
+        if (memberCount === 0) {
+          return res.status(404).json({ error: "Household not found." });
+        }
 
-    //input validation
-
-    if (!protocol_name || !protocol_name.trim()){
-        return res.status(400).json({ error: "Protocol name is required"});
-    }
-
-    if (!protocol_description || !protocol_description.trim()){
-        return res.status(400).json({ error: "Protocol description is required"});
-    }
-
-    // sets id to max ID + 1 if there exists at least one protocol
-    const nextID = protocols.length > 0 ? Math.max(...protocols.map((p) => p.id)) + 1 : 1;
-    const memberCount = 4;
-
-    const newProtocol = {
-        id: nextID,
-        protocol_name: protocol_name.trim(),
-        protocol_description: protocol_description.trim(),
-        proposed_by: proposed_by || "Current user",
-        approvals: 1,    //automatically approved by proposer
-        member_count: memberCount,
-        status: calcStatus(1, memberCount)
-    };
-
-    protocols.push(newProtocol);
-    return res.status(201).json(newProtocol);
+        const approvedBy = [proposed_by_id];
+        const approvals = approvedBy.length;
+    
+        const newProtocol = await Protocol.create({
+          household_id,
+          protocol_name,
+          protocol_description,
+          proposed_by,
+          approved_by: approvedBy,
+          approvals,
+          member_count: memberCount,
+          status: calcStatus(approvals, memberCount),
+        });
+    
+        return res.status(201).json(newProtocol);
+      } catch (err) {
+        console.error("Error creating protocol:", err);
+        return res.status(500).json({ error: "Failed to create protocol." });
+      }
 });
 
+
 // POST, approves a new protocol
-router.post("/:id/approve", (req, res) => {
-    const protocolID = parseInt(req.params.id, 10);
-    const protocol = protocols.find((p) => p.id === protocolID)
-
-    if(!protocol){
-        return res.status(404).json({ error: "Protocol not found." })
-    }
-
-    if (protocol.status === "approved" || protocol.approvals >= protocol.member_count){
-        return res.status(400).json({ error: "Protocol is already fully approved."});
-    }
-
-    protocol.approvals += 1;
-    protocol.status = calcStatus(protocol.approvals, protocol.member_count);
-
-    res.status(200).json(protocol);
+router.post("/:id/approve", validateApproval, async (req, res) => {
+    try {
+        const { approved_by } = req.body;
+        const protocol = await Protocol.findById(req.params.id);
+    
+        if (!protocol) {
+          return res.status(404).json({ error: "Protocol not found." });
+        }
+    
+        if (
+          protocol.status === "approved" ||
+          protocol.approvals >= protocol.member_count
+        ) {
+          return res
+            .status(400)
+            .json({ error: "Protocol is already fully approved." });
+        }
+    
+        if (protocol.approved_by.includes(approved_by)) {
+          return res
+            .status(400)
+            .json({ error: "You have already approved this protocol." });
+        }
+    
+        protocol.approved_by.push(approved_by);
+        protocol.approvals = protocol.approved_by.length;
+        protocol.status = calcStatus(protocol.approvals, protocol.member_count);
+    
+        await protocol.save();
+    
+        return res.status(200).json(protocol);
+    } catch (err) {
+        console.error("Error approving protocol:", err);
+        return res.status(500).json({ error: "Failed to approve protocol." });
+      }
 });
 
 module.exports = router;

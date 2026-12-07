@@ -1,43 +1,60 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { getCurrentUser } from "../login/authApi";
 import SplitLeaseLogo from "../../assets/splitlease-blank-background-logo.png";
 import "./Protocols.css";
 import axios from "axios";
 
 const Protocols = () => {
   const navigate = useNavigate();
-
   const [protocols, setProtocols] = useState([]);
-  const [approvedByMe, setApprovedByMe] = useState([]);
   const [selectedProtocol, setSelectedProtocol] = useState(null);
 
-  useEffect(() => {
-    axios("/api/protocols")
-    .then((response) => {
-      console.log("API Response:", response.data);
-      setProtocols(response.data);
-    })
-    .catch((err) => {
-      console.error("Error getting protocols:", err);
-    });
-  }, []);
+  const currentUser = getCurrentUser();
+  const currentUserId = currentUser?.id !== undefined ? String(currentUser.id) : "";
+  const householdId = currentUser?.householdId;
 
+  useEffect(() => {
+    if (!householdId) {
+      return;
+    }
+    axios(`/api/protocols?household_id=${householdId}`)
+      .then((response) => {
+          console.log("API Response:", response.data);
+          setProtocols(response.data);
+      })
+      .catch((err) => {
+          console.error("Error getting protocols:", err);
+      });
+  }, [householdId]);
+
+  const visibleProtocols = householdId ? protocols : [];
   const pending = protocols.filter((p) => p.status === "pending");
   const approved = protocols.filter((p) => p.status === "approved");
 
   const handleApprove = (id) => {
+    if (!currentUserId) {
+      alert("Please log in to approve protocols.");
+      return;
+    }
+
     axios
-      .post(`/api/protocols/${id}/approve`)
+      .post(`/api/protocols/${id}/approve`, {
+        approved_by: currentUserId,
+      })
       .then((response) => {
         console.log("Approved protocol:", response.data);
-        setApprovedByMe([...approvedByMe, id]);
         setProtocols(
           protocols.map((protocol) =>
-            protocol.id === id ? response.data : protocol)
+            protocol.id === id ? response.data : protocol
+          )
         );
       })
       .catch((err) => {
         console.error("Error approving protocol:", err);
+          const message =
+            err.response?.data?.error || "Failed to approve protocol.";
+          alert(message);
       });
   };
 
@@ -62,7 +79,7 @@ const Protocols = () => {
       <section className="protocolsBanner">
         <h1 className="protocolsTitle">Protocols</h1>
         <p className="protocolsCount">
-          {protocols.length} protocols · {approved.length} approved ·{" "}
+          {visibleProtocols.length} protocols · {approved.length} approved ·{" "}
           {pending.length} pending
         </p>
         <button
@@ -81,7 +98,11 @@ const Protocols = () => {
         ) : (
         <ul className="protocolsList">
           {pending.map((p) => {
-            const alreadyApproved = approvedByMe.includes(p.id);
+          const alreadyApproved =
+            Boolean(currentUserId) &&
+            Array.isArray(p.approved_by) &&
+            p.approved_by.includes(currentUserId);            
+            
             return (
               <li key={p.id} className="protocolsRow">
                 <div className="protocolsInfo">
