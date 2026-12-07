@@ -1,6 +1,7 @@
 const chai = require("chai")
 const chaiHttp = require("chai-http")
 const server = require("../app")
+const paymentService = require("../services/paymentService")
 
 chai.use(chaiHttp)
 chai.should()
@@ -56,6 +57,22 @@ describe("GET /api/households/:householdId/balances", () => {
 })
 
 describe("POST /api/households/:householdId/settle", () => {
+  const realSavePayment = paymentService.savePayment
+
+  // pretend MongoDB saved the payment so these tests never touch the real database
+  before(() => {
+    paymentService.savePayment = async (householdId, payment) => ({
+      id: "665f1c2ab9e4a2d1f0c3b001",
+      householdId,
+      ...payment,
+      settledAt: new Date().toISOString(),
+    })
+  })
+
+  after(() => {
+    paymentService.savePayment = realSavePayment
+  })
+
   it("should return 201 and the payment when the payment is valid", (done) => {
     chai
       .request(server)
