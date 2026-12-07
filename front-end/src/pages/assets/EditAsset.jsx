@@ -75,7 +75,7 @@ const EditAsset = () => {
   };
 
   return (
-    <div className="create-page-container">
+    <div className="mainContainer">
       <Header page_title="Edit Asset" backTo="/assets" />
 
       <main className="form-main-container">

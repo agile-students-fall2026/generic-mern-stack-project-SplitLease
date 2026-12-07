@@ -33,4 +33,9 @@ const updateAsset = async (id, changes, AssetModel = Asset) => {
   return updated ? toAssetDto(updated) : null;
 };
 
-module.exports = { createAsset, listHouseholdAssets, findAssetById, updateAsset, toAssetDto };
+const deleteAssetById = async (id, AssetModel = Asset) => {
+  const deleted = await AssetModel.findByIdAndDelete(id);
+  return deleted ? toAssetDto(deleted) : null;
+};
+
+module.exports = { createAsset, listHouseholdAssets, findAssetById, updateAsset, deleteAssetById, toAssetDto };
