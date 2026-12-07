@@ -7,6 +7,7 @@ const fs = require("fs");
 const router = express.Router();
 const {
   createAssetValidators,
+  listAssetValidators,
   checkDate,
   checkPaidBy,
 } = require("../validators/assetValidators");
@@ -193,25 +194,28 @@ router.get("/api/assets", (req, res) => {
   res.json(getAssets());
 });
 
-router.get("/api/households/:householdId/assets", async (req, res) => {
-  const householdId = Number(req.params.householdId);
-  const memberId = Number(req.query.memberId);
+router.get(
+  "/api/households/:householdId/assets",
+  listAssetValidators,
+  async (req, res) => {
+    const householdId = Number(req.params.householdId);
+    const memberId = Number(req.query.memberId);
 
-  const allMembers = await getMembers();
-  const isMember = allMembers.some(
-    (m) => m.id === memberId && m.household_ids.includes(householdId),
-  );
+    const allMembers = await getMembers();
+    const isMember = allMembers.some(
+      (m) => m.id === memberId && m.household_ids.includes(householdId),
+    );
 
-  if (!isMember) {
-    return res
-      .status(403)
-      .json({ error: "Only members of this household can view its items" });
-  }
+    if (!isMember) {
+      return res
+        .status(403)
+        .json({ error: "Only members of this household can view its items" });
+    }
 
-  const saved = await listHouseholdAssets(householdId);
-  const mock = getAssets().filter((a) => a.household_id === householdId);
-  return res.json([...saved, ...mock]);
-});
+    const assets = await listHouseholdAssets(householdId);
+    return res.json(assets);
+  },
+);
 
 router.post(
   "/api/assets",
