@@ -112,6 +112,29 @@ describe("Edit asset routes", () => {
       expect(res).to.have.status(200);
       expect(res.body.asset.description).to.equal("");
     });
+
+    it("saves a new current value to the database", async () => {
+      const res = await putAsset(assetId, { ...validEdit(), value: "120.50" });
+      expect(res).to.have.status(200);
+      expect(res.body.asset.current_value).to.equal(120.5);
+      sinon.assert.calledWithMatch(Asset.findByIdAndUpdate, assetId, { currentValue: 120.5 });
+
+      const after = await getAsset(assetId);
+      expect(after.body.current_value).to.equal(120.5);
+    });
+
+    it("keeps the current value when the value is left blank", async () => {
+      await putAsset(assetId, { ...validEdit(), value: "120.50" });
+      const res = await putAsset(assetId, { ...validEdit(), value: "" });
+      expect(res).to.have.status(200);
+      expect(res.body.asset.current_value).to.equal(120.5);
+    });
+
+    it("accepts a current value of 0", async () => {
+      const res = await putAsset(assetId, { ...validEdit(), value: "0" });
+      expect(res).to.have.status(200);
+      expect(res.body.asset.current_value).to.equal(0);
+    });
   });
 
   describe("PUT /api/assets/:id with invalid input", () => {
@@ -126,6 +149,9 @@ describe("Edit asset routes", () => {
         "a".repeat(201),
         "Description cannot exceed 200 characters.",
       ],
+      ["value", "-1", "Value cannot be negative."],
+      ["value", "abc", "Value must be a number with at most two decimals."],
+      ["value", "1.234", "Value must be a number with at most two decimals."],
     ];
 
     cases.forEach(([field, value, message]) => {
