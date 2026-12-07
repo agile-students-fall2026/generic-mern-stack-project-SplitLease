@@ -3,11 +3,22 @@ import axios from "axios";
 const CURRENT_USER_KEY = "splitleaseCurrentUser";
 const TOKEN_KEY = "splitleaseToken";
 
-// Sends the email and password to the back-end, which checks them against the members list.
-// Returns the logged-in user, or null if the email or password is wrong.
+// Sends the saved login token with every request, so protected back-end routes know who is logged in.
+axios.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// Sends the email and password to the back-end, which checks them against the accounts in the database.
+// Returns the logged-in user (and keeps their login token), or null if the email or password is wrong.
 export const login = async (email, password) => {
   try {
     const { data } = await axios.post("/api/login", { email, password });
+    saveToken(data.token);
     return data.user;
   } catch (error) {
     if (error.response && error.response.status === 401) return null;
@@ -62,5 +73,15 @@ export const getToken = () => {
     return localStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
+  }
+};
+
+// Logs the user out on this device by forgetting their token and saved user.
+export const logout = () => {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(CURRENT_USER_KEY);
+  } catch {
+    // storage can be blocked; nothing to clear in that case
   }
 };
