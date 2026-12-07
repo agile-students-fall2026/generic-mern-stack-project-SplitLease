@@ -1,5 +1,6 @@
 const chai = require("chai")
 const chaiHttp = require("chai-http")
+const jwt = require("jsonwebtoken")
 const server = require("../app")
 const authService = require("../services/authService")
 
@@ -7,8 +8,12 @@ chai.use(chaiHttp)
 chai.should()
 
 describe("POST /api/login", () => {
-  // the route uses authService.loginUser, so tests swap it for a fake to avoid calling Mockaroo
+  // the route uses authService.loginUser, so tests swap it for a fake to avoid touching the database
   const originalLoginUser = authService.loginUser
+
+  before(() => {
+    process.env.JWT_SECRET = "test-secret"
+  })
 
   afterEach(() => {
     authService.loginUser = originalLoginUser
@@ -22,7 +27,6 @@ describe("POST /api/login", () => {
       .end((err, res) => {
         res.should.have.status(400)
         res.body.should.have.property("error", "Email and password are required")
-
         done()
       })
   })
@@ -35,18 +39,29 @@ describe("POST /api/login", () => {
       .end((err, res) => {
         res.should.have.status(400)
         res.body.should.have.property("error", "Email and password are required")
-
         done()
       })
   })
 
-  it("should return the user and a token when the login is correct", (done) => {
+  it("should return 400 when the email is not a valid address", (done) => {
+    chai
+      .request(server)
+      .post("/api/login")
+      .send({ email: "not-an-email", password: "password123" })
+      .end((err, res) => {
+        res.should.have.status(400)
+        res.body.should.have.property("error", "Enter a valid email address")
+        done()
+      })
+  })
+
+  it("should return the user and a signed JWT when the login is correct", (done) => {
     authService.loginUser = async () => ({
       id: 1,
       firstName: "Demo",
       lastName: "User",
       email: "demo@splitlease.com",
-      householdId: 1,
+      householdIds: [1],
     })
 
     chai
@@ -55,10 +70,12 @@ describe("POST /api/login", () => {
       .send({ email: "demo@splitlease.com", password: "password123" })
       .end((err, res) => {
         res.should.have.status(200)
-        res.body.should.have.property("token", "mock-token-1")
         res.body.user.should.have.property("email", "demo@splitlease.com")
-        res.body.user.should.not.have.property("password")
+        res.body.user.should.not.have.property("passwordHash")
 
+        const payload = jwt.verify(res.body.token, "test-secret")
+        payload.id.should.equal(1)
+        payload.email.should.equal("demo@splitlease.com")
         done()
       })
   })
@@ -69,18 +86,18 @@ describe("POST /api/login", () => {
     chai
       .request(server)
       .post("/api/login")
-      .send({ email: "demo@splitlease.com", password: "wrong-password" })
+      .send({ email: "demo@splitlease.com", password: "wrongpass" })
       .end((err, res) => {
         res.should.have.status(401)
         res.body.should.have.property("error", "Incorrect email or password")
-
+        res.body.should.not.have.property("token")
         done()
       })
   })
 
-  it("should return 502 when the mock API cannot be reached", (done) => {
+  it("should return 502 when the database cannot be reached", (done) => {
     authService.loginUser = async () => {
-      throw new Error("Mockaroo is down")
+      throw new Error("Atlas is down")
     }
 
     chai
@@ -89,7 +106,6 @@ describe("POST /api/login", () => {
       .send({ email: "demo@splitlease.com", password: "password123" })
       .end((err, res) => {
         res.should.have.status(502)
-
         done()
       })
   })

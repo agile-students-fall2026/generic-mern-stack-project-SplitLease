@@ -30,6 +30,11 @@ const ProtocolProposal = () => {
     }
 
     const currentUser = getCurrentUser();
+    if (!currentUser || !currentUser.id || !currentUser.householdId) {
+      alert("Please log in and join a household before proposing a protocol.");
+      return;
+    }
+
     const proposedBy = currentUser
               ? `${currentUser.firstName || ""} ${currentUser.lastName || ""}`.trim()
               : "";
@@ -37,7 +42,9 @@ const ProtocolProposal = () => {
     axios
       .post("/api/protocols", {
         ...formData,
+        household_id: Number(currentUser.householdId),
         proposed_by: proposedBy,
+        proposed_by_id: String(currentUser.id),
       })
       .then((response) => {
         console.log("Proposal created:", response.data);
@@ -45,7 +52,9 @@ const ProtocolProposal = () => {
       })
       .catch((err) => {
         console.error("Error creating proposal:", err);
-        alert("Failed to submit proposal. Please try again.");
+        const message =
+          err.response?.data?.error || "Failed to submit proposal. Please try again.";
+        alert(message);
       });
   };
 

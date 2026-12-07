@@ -24,21 +24,27 @@ const HouseholdDashboard = () => {
   }, []);
 
   const currentUser = getCurrentUser();
+  const householdId = currentUser?.householdId;
   const [balance, setBalance] = useState(null);
   const [protocols, setProtocols] = useState([]);
 
   useEffect(() => {
     const fetchProtocols = async () => {
-        try {
-          const response = await axios.get("/api/protocols");
-          setProtocols(response.data);
-        } catch (error) {
-          console.error("Error fetching protocols:", error);
-        }
-      };
+      if (!householdId) {
+        setProtocols([]);
+        return;
+      }
 
-      fetchProtocols();
-    }, []);
+      try {
+        const response = await axios.get(`/api/protocols?household_id=${householdId}`);
+        setProtocols(response.data);
+      } catch (error) {
+        console.error("Error fetching protocols:", error);
+      }
+    };
+
+    fetchProtocols();
+  }, [householdId]);
 
   const getAssetOwnerId = (asset) => 
     asset.owner_id !== undefined ? asset.owner_id : (asset.paid_by ?? null);
