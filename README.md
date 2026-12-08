@@ -4,7 +4,7 @@ SplitLease is a communal financial and physical asset ledger designed for shared
 
 ## Product Vision Statement
 
-To provide roommates with a transparent, unified system for managing shared expenses and physical assets, eliminating financial ambiguity during a lease term and simplifying the equitiy distribution prodcess during move-outs during shared residential or commercial space.
+To provide roommates with a transparent, unified system for managing shared expenses and physical assets, eliminating financial ambiguity during a lease term and simplifying the equity distribution process during move-outs during shared residential or commercial space.
 
 **Minimum Viable Product**
 The MVP provides the essential function to organize shared spaces.
