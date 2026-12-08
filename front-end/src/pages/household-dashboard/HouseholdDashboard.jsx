@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 // import SplitLeaseLogo from "../../assets/splitlease-blank-background-logo.png";
 import "./HouseholdDashboard.css";
 import axios from "axios";
 import Header from '../../components/Header';
-import { getCurrentUser } from "../login/authApi";
+import { getCurrentUser, saveCurrentUser } from "../login/authApi";
 
 const HouseholdDashboard = () => {
   const navigate = useNavigate();
@@ -124,6 +124,17 @@ const HouseholdDashboard = () => {
             keptItemIds: selectedAssetIds,
           },
         );
+        const updatedUser ={
+          ...currentUser,
+          householdIds: Array.isArray(currentUser.householdIds)
+            ? currentUser.householdIds.filter(
+              (id) => id !== currentUser.householdId,
+            )
+            : [],
+        };
+        delete updatedUser.householdId;
+        saveCurrentUser(updatedUser);
+
         setFinalBuyoutAmount(response.data.finalAmount);
         setShowMoveOutModal(false);
       } catch (error) {
