@@ -1,6 +1,9 @@
 const express = require("express");
-const { getAssets, removeAsset } = require("./purchase_asset");
-const members = require("../mock-data/members.json");
+const { body, param, validationResult } = require("express-validator");
+const Asset = require("../models/Asset");
+const Expense = require("../models/Expense");
+const User = require("../models/User");
+const localMembers = require("../mock-data/members.json");
     
 const YEARLY_DEPRECIATION_RATE = 0.12; // 12% per year (1% per month)
     
@@ -30,6 +33,8 @@ const monthsSincePurchase = (dateStr, asOfDate = new Date()) => {
     
 const calculateAssetCurrentValue = (asset, asOfDate = new Date()) => {
     const originalPrice = Number(asset.price) || 0;
+    const customValue = asset.currentValue !== undefined ? asset.currentValue : asset.current_value;
+    
     const hasCustomCurrentValue =
         asset.current_value !== undefined &&
         asset.current_value !== null &&
@@ -39,74 +44,138 @@ const calculateAssetCurrentValue = (asset, asOfDate = new Date()) => {
         return roundCents(Number(asset.current_value));
     }
     
-    const months = monthsSincePurchase(asset.date, asOfDate);
+    const purchaseDate = asset.datePurchased ?? asset.date;
+    const months = monthsSincePurchase(purchaseDate, asOfDate);
     const monthlyRate = YEARLY_DEPRECIATION_RATE / 12;
     const depreciated = originalPrice * Math.max(0, 1 - monthlyRate * months);
     return roundCents(depreciated);
 };
+
+const getHouseholdMembershipInfo = async (householdId, memberId) => {
+  const dbUsers = await User.find({}, "memberId householdIds").lean();
+  const dbUser = dbUsers.find((u) => u.memberId === memberId);
     
-const createMoveOutRouter = (getBalances) => {
+  const isMember = dbUser
+    ? Array.isArray(dbUser.householdIds) &&
+      dbUser.householdIds.includes(householdId)
+    : localMembers.some(
+        (m) =>
+          m.id === memberId &&
+          Array.isArray(m.household_ids) &&
+          m.household_ids.includes(householdId)
+      );
+    
+  const dbUserIds = new Set(dbUsers.map((u) => u.memberId));
+  const activeDbMemberIds = dbUsers
+    .filter(
+      (u) =>
+        Array.isArray(u.householdIds) && u.householdIds.includes(householdId)
+    )
+    .map((u) => u.memberId);
+    
+  const mockOnlyMemberIds = localMembers
+    .filter(
+      (m) =>
+        !dbUserIds.has(m.id) &&
+        Array.isArray(m.household_ids) &&
+        m.household_ids.includes(householdId)
+    )
+    .map((m) => m.id);
+    
+  const householdMemberCount = new Set([
+    ...activeDbMemberIds,
+    ...mockOnlyMemberIds,
+  ]).size;
+    
+  return { isMember, householdMemberCount };
+};
+
+const calculateUnpaidBills = (unpaidExpenses, memberId, householdMemberCount) => {
+  if (householdMemberCount <= 0) return 0;
+    
+  let total = 0;
+  for (const expense of unpaidExpenses) {
+    const splits = Array.isArray(expense.splits) ? expense.splits : [];
+    const memberSplit = splits.find((s) => s.memberId === memberId);
+    
+    if (memberSplit) {
+      total += Number(memberSplit.amount) || 0;
+    } else {
+      total += (Number(expense.amount) || 0) / householdMemberCount;
+    }
+  }
+    
+  return roundCents(total);
+};
+
+const handleValidationErrors = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: errors.array()[0].msg,
+      errors: errors.array(),
+    });
+  }
+  return next();
+};
+
+const validateMoveOut = [
+  param("householdId")
+    .isInt({ min: 1 })
+    .withMessage("householdId and memberId must be numbers.")
+    .toInt(),
+  body("memberId")
+    .isInt({ min: 1 })
+    .withMessage("householdId and memberId must be numbers.")
+    .toInt(),
+  body("keptItemIds")
+    .optional()
+    .isArray()
+    .withMessage("keptItemIds must be an array."),
+  body("keptItemIds.*")
+    .isMongoId()
+    .withMessage("All keptItemIds must be valid item IDs."),
+  handleValidationErrors,
+];
+
+
+const createMoveOutRouter = () => {
     const router = express.Router();
     
-    router.post("/api/households/:householdId/move-out", (req, res) => {
+    router.post("/api/households/:householdId/move-out", validateMoveOut, async (req, res) => {
+      try{
         const householdId = Number(req.params.householdId);
-        const memberId = Number(req.body?.memberId);
-        const rawKeptIds = req.body?.keptItemIds ?? [];
+        const memberId = Number(req.body.memberId);
+        const keptIds = [...new Set((req.body.keptItemIds || []).map(String))];
     
-        if (!Number.isInteger(householdId) || !Number.isInteger(memberId)) {
-          return res.status(400).json({
-            error: "householdId and memberId must be numbers.",
-          });
-        }
-    
-        if (!Array.isArray(rawKeptIds)) {
-          return res.status(400).json({
-            error: "keptItemIds must be an array.",
-          });
-        }
-    
-        const householdMembers = members.filter((m) =>
-          m.household_ids.includes(householdId),
-        );
-
-        const isMember = householdMembers.some((m) => m.id === memberId);
+        const { isMember, householdMemberCount } = 
+          await getHouseholdMembershipInfo(householdId, memberId);
     
         if (!isMember) {
           return res.status(403).json({
             error: "Only members of this household can complete move-out.",
           });
         }
-    
-        const keptIds = [...new Set(rawKeptIds.map(Number))];
-        if (keptIds.some((id) => !Number.isInteger(id))) {
-          return res.status(400).json({
-            error: "All keptItemIds must be valid item IDs.",
-          });
-        }
-    
-        const allAssets = getAssets();
-        const selectedAssets = [];
-    
+
+        const householdAssets = await Asset.find({ householdId });
+        const householdAssetMap = new Map(householdAssets.map((a) => [a._id.toString(), a]));
+
         for (const id of keptIds) {
-          const asset = allAssets.find((a) => a.id === id);
-          if (!asset) {
-            return res.status(404).json({
-              error: `Asset ${id} was not found.`,
-            });
-          }
-          if (asset.household_id !== householdId) {
+          if (!householdAssetMap.has(id)) {
+            const otherAsset = await Asset.findById(id);
+            if (!otherAsset) {
+              return res.status(404).json({
+                error: `Asset ${id} was not found.`,
+              });
+            }
             return res.status(403).json({
               error: "You cannot select items from another household.",
             });
           }
-          selectedAssets.push(asset);
         }
     
-        const householdAssets = allAssets.filter(
-          (a) => a.household_id === householdId,);
-
         const keptIdSet = new Set(keptIds);
-        const remainingRoommateCount = Math.max(householdMembers.length - 1, 0);
+        const remainingRoommateCount = Math.max(householdMemberCount - 1, 0);
     
         let keptItemsCost = 0;
         let leftItemsCredit = 0;
@@ -114,15 +183,18 @@ const createMoveOutRouter = (getBalances) => {
         const leftItems = [];
     
         for (const asset of householdAssets) {
+          const assetId = asset._id.toString();
           const currentValue = calculateAssetCurrentValue(asset);
-          const isOwnedByDepartingUser = asset.owner_id === memberId;
+          const ownerId = asset.ownerId !== undefined ? asset.ownerId : asset.owner_id;
+          const isOwnedByDepartingUser = ownerId === memberId;
+          const assetName = asset.name ?? asset.asset_name;
     
-          if (keptIdSet.has(asset.id)) {
+          if (keptIdSet.has(assetId)) {
             const charge = isOwnedByDepartingUser ? 0 : currentValue;
             keptItemsCost += charge;
             keptItems.push({
-              id: asset.id,
-              asset_name: asset.asset_name,
+              id: assetId,
+              asset_name: assetName,
               currentValue,
               buyoutAmount: charge,
             });
@@ -133,8 +205,8 @@ const createMoveOutRouter = (getBalances) => {
                 : 0;
             leftItemsCredit += credit;
             leftItems.push({
-              id: asset.id,
-              asset_name: asset.asset_name,
+              id: assetId,
+              asset_name: assetName,
               currentValue,
               creditAmount: credit,
               perRemainingRoommate:
@@ -143,26 +215,39 @@ const createMoveOutRouter = (getBalances) => {
           }
         }
     
-        const balanceRecord = getBalances(householdId).find(
-          (b) => b.memberId === memberId,
+        const unpaidExpenses = await Expense.find({
+          householdId,
+          paidByMemberIds: { $ne: memberId },
+        });
+        const existingBalance = calculateUnpaidBills(
+          unpaidExpenses,
+          memberId,
+          householdMemberCount
         );
-        const existingBalance = balanceRecord ? balanceRecord.owes : 0;
     
         keptItemsCost = roundCents(keptItemsCost);
         leftItemsCredit = roundCents(leftItemsCredit);
-        const finalAmount = roundCents(
-          existingBalance + keptItemsCost - leftItemsCredit,
+        const finalAmount = roundCents(existingBalance + keptItemsCost - leftItemsCredit);
+    
+        // Apply database updates only after validation & calculations succeed
+        if (keptIds.length > 0) {
+          await Asset.deleteMany({ _id: { $in: keptIds }, householdId });
+        }
+    
+        await Asset.updateMany(
+          { householdId, ownerId: memberId, _id: { $nin: keptIds } },
+          { $set: { ownerId: null } }
         );
     
-        // can modify list only after validation
-        for (const asset of selectedAssets) {
-          removeAsset(asset.id);
-        }
-        for (const asset of householdAssets) {
-          if (!keptIdSet.has(asset.id) && asset.owner_id === memberId) {
-            asset.owner_id = null;
-          }
-        }
+        await Expense.updateMany(
+          { householdId, paidByMemberIds: { $ne: memberId } },
+          { $addToSet: { paidByMemberIds: memberId } }
+        );
+    
+        await User.updateOne(
+          { memberId },
+          { $pull: { householdIds: householdId } }
+        );
     
         return res.status(200).json({
           householdId,
@@ -173,14 +258,22 @@ const createMoveOutRouter = (getBalances) => {
           finalAmount,
           keptItems,
           leftItems,
+          removedFromHousehold: true,
         });
-      });
+      } catch (err) {
+        console.error("Error completing move-out protocol:", err);
+        return res
+          .status(500)
+          .json({ error: "Failed to complete move-out protocol." });
+      }
+    }
+  );
     
-    return router;
+  return router;
 };
     
 module.exports = {
-    createMoveOutRouter,
-    calculateAssetCurrentValue,
-    monthsSincePurchase,
+  createMoveOutRouter,
+  calculateAssetCurrentValue,
+  monthsSincePurchase,
 };
