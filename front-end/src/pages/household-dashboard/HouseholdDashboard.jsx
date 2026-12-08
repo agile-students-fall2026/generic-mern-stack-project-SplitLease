@@ -128,13 +128,13 @@ const HouseholdDashboard = () => {
           ...currentUser,
           householdIds: Array.isArray(currentUser.householdIds)
             ? currentUser.householdIds.filter(
-              (id) => id !=== currentUser.householdId,
+              (id) => id !== currentUser.householdId,
             )
             : [],
         };
         delete updatedUser.householdId;
-        saveCurrentUser(updatedUser)l
-        
+        saveCurrentUser(updatedUser);
+
         setFinalBuyoutAmount(response.data.finalAmount);
         setShowMoveOutModal(false);
       } catch (error) {
