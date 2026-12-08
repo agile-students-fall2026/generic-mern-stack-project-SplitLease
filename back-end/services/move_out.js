@@ -3,14 +3,13 @@ const { body, param, validationResult } = require("express-validator");
 const Asset = require("../models/Asset");
 const Expense = require("../models/Expense");
 const User = require("../models/User");
-const localMembers = require("../mock-data/members.json");
     
 const YEARLY_DEPRECIATION_RATE = 0.12; // 12% per year (1% per month)
     
 const roundCents = (amount) => Math.round(amount * 100) / 100;
     
 const parsePurchaseDate = (dateStr) => {
-    const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(dateStr || "").trim(),);
+    const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(dateStr || "").trim());
 
     if (!match) return null;
     const month = Number(match[1]);
@@ -36,13 +35,13 @@ const calculateAssetCurrentValue = (asset, asOfDate = new Date()) => {
     const customValue = asset.currentValue !== undefined ? asset.currentValue : asset.current_value;
     
     const hasCustomCurrentValue =
-        asset.current_value !== undefined &&
-        asset.current_value !== null &&
-        Number(asset.current_value) !== originalPrice;
+      customValue !== undefined &&
+      customValue !== null &&
+      Number(customValue) !== originalPrice;
     
     if (hasCustomCurrentValue) {
-        return roundCents(Number(asset.current_value));
-    }
+      return roundCents(Number(customValue));
+  }
     
     const purchaseDate = asset.datePurchased ?? asset.date;
     const months = monthsSincePurchase(purchaseDate, asOfDate);
@@ -52,42 +51,17 @@ const calculateAssetCurrentValue = (asset, asOfDate = new Date()) => {
 };
 
 const getHouseholdMembershipInfo = async (householdId, memberId) => {
-  const dbUsers = await User.find({}, "memberId householdIds").lean();
-  const dbUser = dbUsers.find((u) => u.memberId === memberId);
+  const usersInHousehold = await User.find(
+    { householdIds: householdId },
+    "memberId householdIds"
+  ).lean();
     
-  const isMember = dbUser
-    ? Array.isArray(dbUser.householdIds) &&
-      dbUser.householdIds.includes(householdId)
-    : localMembers.some(
-        (m) =>
-          m.id === memberId &&
-          Array.isArray(m.household_ids) &&
-          m.household_ids.includes(householdId)
-      );
+  const isMember = usersInHousehold.some((u) => u.memberId === memberId);
     
-  const dbUserIds = new Set(dbUsers.map((u) => u.memberId));
-  const activeDbMemberIds = dbUsers
-    .filter(
-      (u) =>
-        Array.isArray(u.householdIds) && u.householdIds.includes(householdId)
-    )
-    .map((u) => u.memberId);
-    
-  const mockOnlyMemberIds = localMembers
-    .filter(
-      (m) =>
-        !dbUserIds.has(m.id) &&
-        Array.isArray(m.household_ids) &&
-        m.household_ids.includes(householdId)
-    )
-    .map((m) => m.id);
-    
-  const householdMemberCount = new Set([
-    ...activeDbMemberIds,
-    ...mockOnlyMemberIds,
-  ]).size;
-    
-  return { isMember, householdMemberCount };
+  return {
+    isMember,
+    householdMemberCount: usersInHousehold.length,
+  };
 };
 
 const calculateUnpaidBills = (unpaidExpenses, memberId, householdMemberCount) => {
