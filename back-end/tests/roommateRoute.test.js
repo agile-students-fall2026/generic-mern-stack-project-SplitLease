@@ -3,6 +3,7 @@ const chaiHttp = require("chai-http")
 const jwt = require("jsonwebtoken")
 const server = require("../app")
 const roommateService = require("../services/roommateService")
+const { sinon, stubBalanceModels } = require("./helpers/balanceTestSupport")
 
 chai.use(chaiHttp)
 chai.should()
@@ -20,6 +21,7 @@ describe("DELETE /api/households/:householdId/members/:memberId", () => {
 
   afterEach(() => {
     roommateService.removeRoommate = originalRemoveRoommate
+    sinon.restore()
   })
 
   it("should return 200 with the removed roommate", (done) => {
@@ -57,22 +59,21 @@ describe("DELETE /api/households/:householdId/members/:memberId", () => {
       })
   })
 
-  it("should check balances with the household's real balances", (done) => {
-    let balances = null
+  it("passes calculated saved balances to the removal service", async () => {
+    stubBalanceModels()
+
+    let balances
     roommateService.removeRoommate = async (input, { loadBalances }) => {
       balances = await loadBalances(input.householdId)
       return { removed: { id: 2 } }
     }
 
-    chai
-      .request(server)
+    const response = await chai.request(server)
       .delete("/api/households/1/members/2")
       .set("Authorization", `Bearer ${token}`)
-      .end(() => {
-        balances.should.be.an("object")
-        balances.should.have.property("2")
-        done()
-      })
+
+    response.should.have.status(200)
+    balances.should.deep.equal({ 1: -80, 2: 40, 3: 40 })
   })
 
   it("should return 401 when nobody is logged in", (done) => {
