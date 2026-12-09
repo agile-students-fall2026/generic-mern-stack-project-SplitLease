@@ -12,6 +12,11 @@ const { router: purchaseAssetRouter } = require("./services/purchase_asset");
 const editAssetRouter = require("./services/edit_asset");
 const authService = require("./services/authService");
 const { registerValidators, loginValidators } = require("./validators/authValidators");
+const passwordResetService = require("./services/passwordResetService");
+const {
+  forgotPasswordValidators,
+  resetPasswordValidators,
+} = require("./validators/passwordResetValidators");
 const { signToken } = require("./utils/token");
 const requireAuth = require("./middleware/requireAuth");
 const householdService = require("./services/householdService");
@@ -96,6 +101,51 @@ app.post("/api/login", loginValidators, async (req, res, next) => {
     return res.json({ user, token: signToken(user) });
   } catch (error) {
     return next(error);
+  }
+});
+
+// Forgot password: makes a one-time reset link that works for 30 minutes.
+// There is no email service yet, so the link is printed in the back-end terminal instead of emailed.
+app.post("/api/forgot-password", forgotPasswordValidators, async (req, res) => {
+  try {
+    const result = await passwordResetService.requestPasswordReset(req.body.email);
+
+    if (result) {
+      const frontEnd = process.env.FRONT_END_URL || "http://localhost:5173";
+      console.log(
+        `Password reset link for ${req.body.email} (works for ${passwordResetService.RESET_LINK_MINUTES} minutes): ${frontEnd}/reset-password?token=${result.token}`,
+      );
+    }
+
+    // same answer either way, so nobody can use this page to find out which emails have accounts
+    return res.json({
+      message: "If an account uses that email, a reset link has been sent.",
+    });
+  } catch (error) {
+    console.error(error);
+    return res
+      .status(502)
+      .json({ error: "Could not start the password reset, please try again" });
+  }
+});
+
+app.post("/api/reset-password", resetPasswordValidators, async (req, res) => {
+  try {
+    const result = await passwordResetService.resetPassword(
+      req.body.token,
+      req.body.password,
+    );
+
+    if (result.error) {
+      return res.status(400).json({ error: result.error });
+    }
+
+    return res.json({ message: "Your password has been reset. You can log in now." });
+  } catch (error) {
+    console.error(error);
+    return res
+      .status(502)
+      .json({ error: "Could not reset the password, please try again" });
   }
 });
 
