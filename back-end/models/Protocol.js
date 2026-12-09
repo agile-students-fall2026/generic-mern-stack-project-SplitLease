@@ -42,6 +42,10 @@ const mongoose = require("mongoose");
           enum: ["pending", "approved"],
           required: true,
         },
+        proposed_by_id: {
+          type: String,
+          trim: true,
+        },
     },
     {
         timestamps: true,
