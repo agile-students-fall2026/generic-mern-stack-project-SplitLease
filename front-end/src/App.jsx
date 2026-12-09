@@ -19,6 +19,8 @@ import JoinHousehold from "./pages/join_household/join_household";
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import SettlePayments from "./pages/settle_payments/SettlePayments";
 import RentSplit from "./pages/rent_split/RentSplit";
+import ForgotPassword from "./pages/forgot_password/ForgotPassword";
+import ResetPassword from "./pages/forgot_password/ResetPassword";
 //import { Link } from "react-router-dom"
 import "./App.css";
 
@@ -31,6 +33,8 @@ function App() {
         <Route path="/create" element={<CreateHousehold />} />
         <Route path="/protocols" element={<Protocols />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/individual-protocol" element={<IndividualProtocol />} />
         <Route path="/assets" element={<AssetList />} />
         <Route path="/assets/create" element={<CreateAsset />} />
