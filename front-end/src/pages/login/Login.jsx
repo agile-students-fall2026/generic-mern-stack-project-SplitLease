@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import SplitLeaseLogo from "../../assets/splitlease-blank-background-logo.png";
 import { login, saveCurrentUser } from "./authApi";
 import "./Login.css";
+import "../forgot_password/ForgotPassword.css";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -99,6 +100,10 @@ const Login = () => {
         {errors.password && (
           <p className="loginFieldError">{errors.password}</p>
         )}
+
+        <Link to="/forgot-password" className="loginForgotLink">
+          Forgot password?
+        </Link>
 
         <button className="loginButton" type="submit" disabled={loading}>
           {loading ? "Logging in..." : "Log in"}
