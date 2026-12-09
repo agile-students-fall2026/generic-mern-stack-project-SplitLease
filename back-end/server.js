@@ -16,9 +16,6 @@ const start = async () => {
     console.log("Created the demo account demo@splitlease.com");
   }
 
-  // bring back payments that were settled before the server restarted
-  await app.loadSavedPayments();
-
   const listener = app.listen(port, () => {
     console.log(`Server running on port ${port}`);
   });

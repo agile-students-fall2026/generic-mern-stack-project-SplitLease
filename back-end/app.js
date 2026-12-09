@@ -2,7 +2,6 @@ const path = require("path");
 require("dotenv").config();
 
 const express = require("express");
-const members = require("./mock-data/members.json");
 const households = require("./mock-data/households.json");
 const expenses = require("./mock-data/expenses.json");
 
@@ -34,6 +33,14 @@ const {
   createRecurringBillValidators,
 } = require("./validators/recurringBillValidators");
 const { rentSplitValidators } = require("./validators/rentSplitValidators");
+const {
+  householdIdValidators,
+  memberBalanceValidators,
+} = require("./validators/balanceValidators");
+const {
+  loadHouseholdBalances,
+  buildDebts,
+} = require("./services/balanceService");
 
 const app = express();
 
@@ -42,6 +49,7 @@ app.use(purchaseAssetRouter);
 app.use(editAssetRouter);
 app.use(deleteAssetRouter);
 app.use(itemValueRouter);
+app.use(createMoveOutRouter());
 
 app.get("/api/households", (req, res) => {
   res.json(households);
@@ -154,10 +162,21 @@ app.delete(
         },
         {
           // block the removal while the roommate still owes or is owed money
-          loadBalances: async (householdId) =>
-            Object.fromEntries(
-              getBalances(householdId).map((b) => [b.memberId, b.owes]),
-            ),
+          loadBalances: async (householdId) => {
+            const result = await loadHouseholdBalances(householdId, req.user.id);
+
+            if (result.error) {
+              throw new Error(result.error);
+            }
+
+            if (!result.balances.some(({ memberId }) => memberId === Number(req.params.memberId))) {
+              throw new Error("Could not verify the roommate's balance");
+            }
+
+            return Object.fromEntries(
+              result.balances.map(({ memberId, owes }) => [memberId, owes]),
+            );
+          },
         },
       );
 
@@ -172,145 +191,106 @@ app.delete(
   },
 );
 
-// settled payments, loaded from MongoDB when the server starts and kept in sync on every settle
-const payments = [];
+app.get(
+  "/api/households/:householdId/balances",
+  requireAuth,
+  householdIdValidators,
+  async (req, res, next) => {
+    try {
+      const result = await loadHouseholdBalances(
+        req.params.householdId,
+        req.user.id,
+      );
 
-const loadSavedPayments = async () => {
-  const saved = await paymentService.listPayments();
-  payments.splice(0, payments.length, ...saved);
-  return saved.length;
-};
-
-const getBalances = (householdId) => {
-  const householdMembers = members.filter((m) =>
-    m.household_ids.includes(householdId),
-  );
-  const householdExpenses = expenses.filter(
-    (e) => e.household_id === householdId,
-  );
-
-  return householdMembers.map((member) => {
-    let owes = 0;
-
-    householdExpenses.forEach((expense) => {
-      owes += expense.price / householdMembers.length;
-
-      if (expense.paid_by === member.id) {
-        owes -= expense.price;
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
       }
-    });
-    payments
-      .filter((p) => p.householdId === householdId)
-      .forEach((p) => {
-        if (p.fromMemberId === member.id) owes -= p.amount;
-        if (p.toMemberId === member.id) owes += p.amount;
+
+      return res.json(result);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
+app.get(
+  "/api/households/:householdId/debts",
+  requireAuth,
+  householdIdValidators,
+  async (req, res, next) => {
+    try {
+      const result = await loadHouseholdBalances(
+        req.params.householdId,
+        req.user.id,
+      );
+
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
+
+      return res.json({
+        householdId: result.householdId,
+        debts: buildDebts(result.balances),
       });
-    return {
-      memberId: member.id,
-      name: `${member.first_name} ${member.last_name}`,
-      owes: Math.round(owes * 100) / 100, // round to cents
-    };
-  });
-};
-
-app.use(createMoveOutRouter(getBalances));
-
-const getDebts = (householdId) => {
-  const balances = getBalances(householdId);
-  const debtors = balances.filter((b) => b.owes > 0).map((b) => ({ ...b }));
-  const creditors = balances
-    .filter((b) => b.owes < 0)
-    .map((b) => ({ ...b, owes: -b.owes }));
-
-  const debts = [];
-  let i = 0;
-  let j = 0;
-
-  while (i < debtors.length && j < creditors.length) {
-    const amount = Math.min(debtors[i].owes, creditors[j].owes);
-
-    debts.push({
-      fromMemberId: debtors[i].memberId,
-      fromName: debtors[i].name,
-      toMemberId: creditors[j].memberId,
-      toName: creditors[j].name,
-      amount: Math.round(amount * 100) / 100,
-    });
-    debtors[i].owes -= amount;
-    creditors[j].owes -= amount;
-
-    if (debtors[i].owes < 0.01) i++;
-    if (creditors[j].owes < 0.01) j++;
-  }
-  return debts;
-};
-
-app.get("/api/households/:householdId/balances", (req, res) => {
-  const householdId = Number(req.params.householdId);
-
-  if (!Number.isInteger(householdId)) {
-    return res.status(400).json({ error: "householdId must be a number" });
-  }
-
-  const balances = getBalances(householdId);
-
-  if (balances.length === 0) {
-    return res.status(404).json({ error: "Household not found" });
-  }
-
-  res.json({ householdId, balances });
-});
-
-app.get("/api/households/:householdId/debts", (req, res) => {
-  const householdId = Number(req.params.householdId);
-
-  if (!Number.isInteger(householdId)) {
-    return res.status(400).json({ error: "householdId must be a number" });
-  }
-
-  if (getBalances(householdId).length === 0) {
-    return res.status(404).json({ error: "Household not found" });
-  }
-
-  res.json({ householdId, debts: getDebts(householdId) });
-});
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
 
 app.post(
   "/api/households/:householdId/settle",
+  requireAuth,
   settlePaymentValidators,
-  async (req, res) => {
-    // express-validator already turned these into numbers
-    const { householdId } = req.params;
-    const { fromMemberId, toMemberId } = req.body;
-    const amount = Math.round(req.body.amount * 100) / 100;
-
-    const balances = getBalances(householdId);
-    const payer = balances.find((b) => b.memberId === fromMemberId);
-    const payee = balances.find((b) => b.memberId === toMemberId);
-
-    if (!payer || !payee) {
-      return res
-        .status(404)
-        .json({ error: "Both people must be members of this household" });
-    }
-    if (payer.owes <= 0) {
-      return res
-        .status(400)
-        .json({ error: `${payer.name} does not owe anything` });
-    }
-    if (amount > payer.owes) {
-      return res
-        .status(400)
-        .json({ error: `${payer.name} only owes $${payer.owes.toFixed(2)}` });
-    }
-
+  async (req, res, next) => {
     try {
-      const payment = await paymentService.savePayment(householdId, {
-        fromMemberId,
-        toMemberId,
-        amount,
-      });
-      payments.push(payment);
+      const result = await loadHouseholdBalances(
+        req.params.householdId,
+        req.user.id,
+      );
+
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
+
+      const { fromMemberId, toMemberId } = req.body;
+      const amount = Math.round(req.body.amount * 100) / 100;
+
+      if (fromMemberId !== req.user.id) {
+        return res.status(403).json({
+          error: "You can only record payments made by yourself",
+        });
+      }
+
+      const payer = result.balances.find(
+        (balance) => balance.memberId === fromMemberId,
+      );
+      const payee = result.balances.find(
+        (balance) => balance.memberId === toMemberId,
+      );
+
+      if (!payer || !payee) {
+        return res.status(404).json({
+          error: "Both people must be members of this household",
+        });
+      }
+
+      if (payer.owes <= 0) {
+        return res.status(400).json({
+          error: `${payer.name} does not owe anything`,
+        });
+      }
+
+      if (amount > payer.owes) {
+        return res.status(400).json({
+          error: `${payer.name} only owes $${payer.owes.toFixed(2)}`,
+        });
+      }
+
+      const payment = await paymentService.savePayment(
+        req.params.householdId,
+        { fromMemberId, toMemberId, amount },
+      );
 
       return res.status(201).json({
         status: "success",
@@ -319,32 +299,47 @@ app.post(
       });
     } catch (error) {
       console.error(error);
-      return res
-        .status(502)
-        .json({ error: "Could not save the payment, please try again" });
+
+      return res.status(502).json({
+        error: "Could not save the payment, please try again",
+      });
     }
   },
 );
 
 app.get(
   "/api/households/:householdId/members/:memberId/balance",
-  (req, res) => {
-    const householdId = Number(req.params.householdId);
-    const memberId = Number(req.params.memberId);
+  requireAuth,
+  memberBalanceValidators,
+  async (req, res, next) => {
+    try {
+      const result = await loadHouseholdBalances(
+        req.params.householdId,
+        req.user.id,
+      );
 
-    const balance = getBalances(householdId).find(
-      (b) => b.memberId === memberId,
-    );
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
 
-    if (!balance) {
-      return res
-        .status(404)
-        .json({ error: "Member not found in this household" });
+      const balance = result.balances.find(
+        (item) => item.memberId === req.params.memberId,
+      );
+
+      if (!balance) {
+        return res.status(404).json({
+          error: "Member not found in this household",
+        });
+      }
+
+      return res.json(balance);
+    } catch (error) {
+      return next(error);
     }
-
-    res.json(balance);
   },
 );
+
+
 app.get(
   "/api/households/:householdId/recurring-bills",
   async (req, res, next) => {
@@ -481,7 +476,5 @@ app.use((error, req, res, next) => {
 });
 
 app.use(express.static(path.join(__dirname, "../front-end/dist")));
-
-app.loadSavedPayments = loadSavedPayments;
 
 module.exports = app;
