@@ -204,3 +204,24 @@
   line-height: 1.5;
   color: var(--slate);
 }
+
+.protocolsModalActions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.protocolsDisapprove {
+  padding: 10px 24px;
+  font-size: 16px;
+  font-weight: 600;
+  background: #ffffff;
+  color: #b42318;
+  border: 2px solid #b42318;
+  cursor: pointer;
+}
+
+.protocolsDisapprove:hover {
+  background: #fee4e2;
+}

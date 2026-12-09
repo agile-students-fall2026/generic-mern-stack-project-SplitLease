@@ -9,6 +9,7 @@ const Protocols = () => {
   const navigate = useNavigate();
   const [protocols, setProtocols] = useState([]);
   const [selectedProtocol, setSelectedProtocol] = useState(null);
+  const [optionsProtocol, setOptionsProtocol] = useState(null);
 
   const currentUser = getCurrentUser();
   const currentUserId = currentUser?.id !== undefined ? String(currentUser.id) : "";
@@ -57,6 +58,31 @@ const Protocols = () => {
           alert(message);
       });
   };
+
+  const handleDisapprove = (id) => {
+    if (!currentUserId) {
+      alert("Please log in to disapprove protocols.");
+      return;
+    }
+  
+    axios
+      .delete(`/api/protocols/${id}`, {
+        data: { user_id: currentUserId },
+      })
+      .then(() => {
+        setProtocols(protocols.filter((protocol) => protocol.id !== id));
+        setOptionsProtocol(null);
+      })
+      .catch((err) => {
+        console.error("Error disapproving protocol:", err);
+        const message =
+          err.response?.data?.error || "Failed to disapprove protocol.";
+        alert(message);
+      });
+  };
+
+
+
 
   return (
     <div className="protocolsContainer">
@@ -115,9 +141,9 @@ const Protocols = () => {
                   <button
                     type="button"
                     className="protocolsSecondary"
-                    onClick={() => setSelectedProtocol(p)} 
+                    onClick={() => setOptionsProtocol(p)}
                   >
-                    View
+                    Option
                   </button>
                   <button
                     type="button"
@@ -153,9 +179,9 @@ const Protocols = () => {
                 <button
                   type="button"
                   className="protocolsSecondary"
-                  onClick={() => setSelectedProtocol(p)}
+                  onClick={() => setOptionsProtocol(p)}
                 >
-                  View
+                  Option
                 </button>
               </div>
             </li>
@@ -164,6 +190,47 @@ const Protocols = () => {
         )}
 
       </section>
+      {optionsProtocol && (
+        <div
+          className="protocolsModalOverlay"
+          onClick={() => setOptionsProtocol(null)}
+        >
+          <div
+            className="protocolsModal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="protocolsSectionTitle">
+              {optionsProtocol.protocol_name}
+            </h2>
+            <div className="protocolsModalActions">
+              <button
+                type="button"
+                className="protocolsPrimary"
+                onClick={() => {
+                  setSelectedProtocol(optionsProtocol);
+                  setOptionsProtocol(null);
+                }}
+              >
+                View
+              </button>
+              <button
+                type="button"
+                className="protocolsDisapprove"
+                onClick={() => handleDisapprove(optionsProtocol.id)}
+              >
+                Disapprove
+              </button>
+              <button
+                type="button"
+                className="protocolsSecondary"
+                onClick={() => setOptionsProtocol(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
         {selectedProtocol && (
               <div className="protocolsModalOverlay" onClick={() => setSelectedProtocol(null)}>
                 <div className="protocolsModal" onClick={(e) => e.stopPropagation()}>
