@@ -13,6 +13,9 @@ const Protocols = () => {
 
   const currentUser = getCurrentUser();
   const currentUserId = currentUser?.id !== undefined ? String(currentUser.id) : "";
+  const currentUserName = currentUser
+    ? `${currentUser.firstName || ""} ${currentUser.lastName || ""}`.trim()
+    : "";
   const householdId = currentUser?.householdId;
 
   useEffect(() => {
@@ -30,8 +33,8 @@ const Protocols = () => {
   }, [householdId]);
 
   const visibleProtocols = householdId ? protocols : [];
-  const pending = protocols.filter((p) => p.status === "pending");
-  const approved = protocols.filter((p) => p.status === "approved");
+  const pending = visibleProtocols.filter((p) => p.status === "pending");
+  const approved = visibleProtocols.filter((p) => p.status === "approved");
 
   const handleApprove = (id) => {
     if (!currentUserId) {
@@ -123,12 +126,20 @@ const Protocols = () => {
           <p className="protocolsEmpty">No protocols waiting for approval.</p>
         ) : (
         <ul className="protocolsList">
-          {pending.map((p) => {
-          const alreadyApproved =
+          {pending.map((p) => { 
+          
+          const isProposer =
             Boolean(currentUserId) &&
-            Array.isArray(p.approved_by) &&
-            p.approved_by.includes(currentUserId);            
-            
+            (p.proposed_by_id === currentUserId ||
+              p.approved_by?.[0] === currentUserId ||
+              (currentUserName && p.proposed_by === currentUserName));
+
+          const alreadyApproved =
+            isProposer ||
+            (Boolean(currentUserId) &&
+              Array.isArray(p.approved_by) &&
+              p.approved_by.includes(currentUserId));
+
             return (
               <li key={p.id} className="protocolsRow">
                 <div className="protocolsInfo">
@@ -145,14 +156,16 @@ const Protocols = () => {
                   >
                     Option
                   </button>
-                  <button
-                    type="button"
-                    className="protocolsApprove"
-                    onClick={() => handleApprove(p.id)}
-                    disabled={alreadyApproved}
-                  >
-                    {alreadyApproved ? "Approved" : "Approve"}
-                  </button>
+                  {!isProposer && (
+                    <button
+                      type="button"
+                      className="protocolsApprove"
+                      onClick={() => handleApprove(p.id)}
+                      disabled={alreadyApproved}
+                    >
+                      {alreadyApproved ? "Approved" : "Approve"}
+                    </button>
+                  )}
                 </div>
               </li>
             );

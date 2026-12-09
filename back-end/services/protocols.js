@@ -153,6 +153,14 @@ router.post("/", validateProtocolProposal, async (req, res) => {
 // POST, approves a new protocol
 router.post("/:id/approve", validateApproval, async (req, res) => {
     try {
+        if (
+            protocol.proposed_by_id === approved_by ||
+            protocol.approved_by.includes(approved_by)
+            ) {
+            return res
+                .status(400)
+                .json({ error: "You have already approved this protocol." });
+        }
         const { approved_by } = req.body;
         const protocol = await Protocol.findById(req.params.id);
     
@@ -216,7 +224,7 @@ router.delete("/:id", validateDisapprove, async (req, res) => {
         await Protocol.findByIdAndDelete(req.params.id);
 
         return res.status(200).json({ deletedId: req.params.id });
-        
+
         } catch (err) {
             console.error("Error deleting protocol:", err);
             return res.status(500).json({ error: "Failed to delete protocol." });

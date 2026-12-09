@@ -225,3 +225,16 @@ body,
   text-align: center;
   margin: 8px 0;
 }
+
+.moveOutItemInfo {
+  display: flex;
+  flex-direction: column;
+}
+
+.moveOutItemTitle {
+  font-weight: 600;
+}
+
+.moveOutItemOwners {
+  font-size: 0.85rem;
+}
