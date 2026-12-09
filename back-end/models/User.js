@@ -36,6 +36,15 @@ const userSchema = new mongoose.Schema(
       type: [Number],
       default: [],
     },
+    // forgot password: only a hash of the one-time reset token is saved, plus when it stops working
+    resetTokenHash: {
+      type: String,
+      default: null,
+    },
+    resetTokenExpires: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true },
 );
