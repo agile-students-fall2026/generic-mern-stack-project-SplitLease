@@ -85,12 +85,8 @@ const HouseholdDashboard = () => {
       );
       const assets = response.data || [];
       setHouseholdAssets(assets);
-      // preselect items
-      setSelectedAssetIds(
-        assets
-          .filter((asset) => getAssetOwnerId(asset) === currentUser.id)
-          .map((asset) => asset.id),
-      );
+      // removed feature which preselects items
+      setSelectedAssetIds([]);
       } catch (error) {
         console.error("Error loading household assets:", error);
         setMoveOutError(
@@ -292,8 +288,8 @@ const HouseholdDashboard = () => {
           >
           <h2 className="sectionTitle">Move Out Protocol</h2>
           <p className="fieldText">
-            Your owned items are pre-selected. Uncheck items to leave them
-            behind, or check other household items to buy them out.
+            Select the items you are keeping. Unselected items will remain with the
+            household.
           </p>
     
           {moveOutError && <p className="moveOutError">{moveOutError}</p>}
@@ -305,9 +301,16 @@ const HouseholdDashboard = () => {
               <p className="fieldText">No assets in this household.</p>
             ) : (
               <div className="moveOutList">
-                {householdAssets.map((asset) => {
+                 {householdAssets.map((asset) => {
                   const ownerId = getAssetOwnerId(asset);
-                  const isOwner = ownerId === currentUser?.id;
+                  const ownerMember =
+                    ownerId !== null ? members.find((m) => m.id === ownerId) : null;
+                  const ownersText =
+                    asset.paidBy ||
+                    (ownerMember
+                      ? `${ownerMember.first_name} ${ownerMember.last_name}`.trim()
+                      : "Shared");
+
                   return (
                     <label key={asset.id} className="moveOutItemRow">
                       <input
@@ -315,14 +318,12 @@ const HouseholdDashboard = () => {
                         checked={selectedAssetIds.includes(asset.id)}
                         onChange={() => toggleAssetSelection(asset.id)}
                       />
-                      <span>
-                        {asset.asset_name} (${Number(asset.price).toFixed(2)})
-                        {ownerId === null
-                          ? " — Shared"
-                          : isOwner
-                            ? " — Owned by you"
-                            : " — Owned by another roommate"}
-                      </span>
+                      <div className="moveOutItemInfo">
+                        <span className="moveOutItemTitle">
+                          {asset.asset_name} (${Number(asset.price).toFixed(2)})
+                        </span>
+                        <span className="moveOutItemOwners">Owner(s): {ownersText}</span>
+                      </div>
                     </label>
                   );
                 })}

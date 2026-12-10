@@ -135,6 +135,7 @@ router.post("/", validateProtocolProposal, async (req, res) => {
           protocol_name,
           protocol_description,
           proposed_by,
+          proposed_by_id,
           approved_by: approvedBy,
           approvals,
           member_count: memberCount,
@@ -152,6 +153,14 @@ router.post("/", validateProtocolProposal, async (req, res) => {
 // POST, approves a new protocol
 router.post("/:id/approve", validateApproval, async (req, res) => {
     try {
+        if (
+            protocol.proposed_by_id === approved_by ||
+            protocol.approved_by.includes(approved_by)
+            ) {
+            return res
+                .status(400)
+                .json({ error: "You have already approved this protocol." });
+        }
         const { approved_by } = req.body;
         const protocol = await Protocol.findById(req.params.id);
     
@@ -186,5 +195,43 @@ router.post("/:id/approve", validateApproval, async (req, res) => {
         return res.status(500).json({ error: "Failed to approve protocol." });
       }
 });
+
+const validateDisapprove = [
+    param("id").isMongoId().withMessage("Invalid protocol ID"),
+    body("user_id")
+    .trim()
+    .notEmpty()
+    .withMessage("User ID is required"),
+    handleValidationErrors,
+];
+
+router.delete("/:id", validateDisapprove, async (req, res) => {
+    try {
+        const { user_id } = req.body;
+        const protocol = await Protocol.findById(req.params.id);
+
+        if (!protocol) {
+            return res.status(404).json({ error: "Protocol not found." });
+        }
+
+        const proposerId = protocol.proposed_by_id || protocol.approved_by?.[0];
+        if (proposerId !== user_id) {
+            return res.status(403).json({
+            error: "Only the proposer can disapprove and delete this protocol.",
+            });
+        }
+
+        await Protocol.findByIdAndDelete(req.params.id);
+
+        return res.status(200).json({ deletedId: req.params.id });
+
+        } catch (err) {
+            console.error("Error deleting protocol:", err);
+            return res.status(500).json({ error: "Failed to delete protocol." });
+        }
+});
+
+
+
 
 module.exports = router;

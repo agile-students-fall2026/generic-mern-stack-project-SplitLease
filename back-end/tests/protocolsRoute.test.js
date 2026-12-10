@@ -269,6 +269,7 @@ describe("Protocols API (/api/protocols)", () => {
           approvals: 1,
           member_count: 4,
           status: "pending",
+          proposed_by_id: "1",
         })
       ).to.equal(true);
       expect(res.body).to.include({
@@ -426,6 +427,86 @@ describe("Protocols API (/api/protocols)", () => {
         "Alex Smith",
         "Demo User",
       ]);
+    });
+  });
+
+  describe("DELETE /api/protocols/:id", () => {
+    it("returns 400 for an invalid MongoDB ID", async () => {
+      const findByIdStub = sinon.stub(Protocol, "findById");
+
+      const res = await chai
+        .request(app)
+        .delete("/api/protocols/not-an-id")
+        .send({ user_id: "1" });
+
+      expect(res).to.have.status(400);
+      expect(res.body).to.have.property("error", "Invalid protocol ID");
+      expect(findByIdStub.called).to.equal(false);
+    });
+
+    it("returns 400 when user_id is missing", async () => {
+      const findByIdStub = sinon.stub(Protocol, "findById");
+
+      const res = await chai
+        .request(app)
+        .delete(`/api/protocols/${VALID_ID}`)
+
+      expect(res).to.have.status(400);
+      expect(res.body).to.have.property("error", "User ID is required");
+      expect(findByIdStub.called).to.equal(false);
+    });
+
+    it("returns 404 for a nonexistent protocol", async () => {
+      sinon.stub(Protocol, "findById").resolves(null);
+
+      const res = await chai
+        .request(app)
+        .delete(`/api/protocols/${MISSING_ID}`)
+        .send({ user_id: "1" });
+
+      expect(res).to.have.status(404);
+      expect(res.body).to.have.property("error", "Protocol not found.");
+    });
+
+    it("returns 403 when a non-proposer tries to disapprove and delete", async () => {
+      const mockProtocol = makeProtocol({
+        proposed_by_id: "1",
+        approved_by: ["1", "2"],
+      });
+      sinon.stub(Protocol, "findById").resolves(mockProtocol);
+      const deleteStub = sinon.stub(Protocol, "findByIdAndDelete");
+
+      const res = await chai
+        .request(app)
+        .delete(`/api/protocols/${VALID_ID}`)
+        .send({ user_id: "2" });
+
+      expect(res).to.have.status(403);
+      expect(res.body).to.have.property(
+        "error",
+        "Only the proposer can disapprove and delete this protocol."
+      );
+      expect(deleteStub.called).to.equal(false);
+    });
+
+    it("deletes the protocol when the proposer disapproves", async () => {
+      const mockProtocol = makeProtocol({
+        proposed_by_id: "1",
+        approved_by: ["1", "2"],
+      });
+      sinon.stub(Protocol, "findById").resolves(mockProtocol);
+      const deleteStub = sinon
+        .stub(Protocol, "findByIdAndDelete")
+        .resolves(mockProtocol);
+
+      const res = await chai
+        .request(app)
+        .delete(`/api/protocols/${VALID_ID}`)
+        .send({ user_id: "1" });
+
+      expect(res).to.have.status(200);
+      expect(deleteStub.calledOnceWithExactly(VALID_ID)).to.equal(true);
+      expect(res.body).to.deep.equal({ deletedId: VALID_ID });
     });
   });
 });
