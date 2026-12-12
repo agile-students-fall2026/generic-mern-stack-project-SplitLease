@@ -25,6 +25,7 @@ const recurringBillService = require("./services/recurringBillService");
 const expenseService = require("./services/expenseService");
 const rentSplitService = require("./services/rentSplitService");
 const paymentService = require("./services/paymentService");
+const overallBalanceService = require("./services/overallBalanceService");
 const { settlePaymentValidators } = require("./validators/paymentValidators");
 const { removeRoommateValidators } = require("./validators/roommateValidators");
 const { createHouseholdValidators, 
@@ -170,6 +171,20 @@ app.get("/api/me", requireAuth, async (req, res, next) => {
     }
 
     return res.json({ user });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/me/balance", requireAuth, async (req, res, next) => {
+  try {
+    const result = await overallBalanceService.loadOverallBalance(req.user.id);
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    return res.json(result);
   } catch (error) {
     return next(error);
   }
