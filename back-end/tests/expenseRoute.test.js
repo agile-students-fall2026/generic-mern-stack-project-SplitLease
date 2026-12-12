@@ -66,8 +66,7 @@ describe("One-time expense routes", () => {
 
     expect(response).to.have.status(400)
     expect(response.body.errors).to.deep.equal({
-      amount:
-        "Amount must be a positive number with at most two decimal places",
+      amount: "Amount must be greater than zero",
     })
   })
 })

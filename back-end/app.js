@@ -2,22 +2,30 @@ const path = require("path");
 require("dotenv").config();
 
 const express = require("express");
-const members = require("./mock-data/members.json");
 const households = require("./mock-data/households.json");
 const expenses = require("./mock-data/expenses.json");
-const activity = require("./mock-data/activity.json");
 
 const { getHouseholdActivity } = require("./services/activityService");
 const protocolsRouter = require("./services/protocols")
 const { router: purchaseAssetRouter } = require("./services/purchase_asset");
 const editAssetRouter = require("./services/edit_asset");
 const authService = require("./services/authService");
-const { registerValidators } = require("./validators/authValidators");
+const { registerValidators, loginValidators } = require("./validators/authValidators");
+const passwordResetService = require("./services/passwordResetService");
+const {
+  forgotPasswordValidators,
+  resetPasswordValidators,
+} = require("./validators/passwordResetValidators");
+const { signToken } = require("./utils/token");
+const requireAuth = require("./middleware/requireAuth");
 const householdService = require("./services/householdService");
 const roommateService = require("./services/roommateService");
 const recurringBillService = require("./services/recurringBillService");
 const expenseService = require("./services/expenseService");
 const rentSplitService = require("./services/rentSplitService");
+const paymentService = require("./services/paymentService");
+const { settlePaymentValidators } = require("./validators/paymentValidators");
+const { removeRoommateValidators } = require("./validators/roommateValidators");
 const deleteAssetRouter = require("./services/delete_asset");
 const { router: itemValueRouter } = require("./services/item_value");
 const { createMoveOutRouter } = require("./services/move_out");
@@ -29,6 +37,15 @@ const {
 const {
   createRecurringBillValidators,
 } = require("./validators/recurringBillValidators");
+const { rentSplitValidators } = require("./validators/rentSplitValidators");
+const {
+  householdIdValidators,
+  memberBalanceValidators,
+} = require("./validators/balanceValidators");
+const {
+  loadHouseholdBalances,
+  buildDebts,
+} = require("./services/balanceService");
 
 const app = express();
 
@@ -37,15 +54,13 @@ app.use(purchaseAssetRouter);
 app.use(editAssetRouter);
 app.use(deleteAssetRouter);
 app.use(itemValueRouter);
+app.use(createMoveOutRouter());
 
 app.get("/api/households", (req, res) => {
   res.json(households);
 });
 app.get("/api/expenses", (req, res) => {
   res.json(expenses);
-});
-app.get("/api/activity", (req, res) => {
-  res.json(activity);
 });
 app.post("/api/expenses", (req, res) => {
   const { name, description, price } = req.body || {};
@@ -81,17 +96,9 @@ app.get("/api/households/:householdId/activity", async (req, res, next) => {
   }
 });
 
-app.post("/api/login", async (req, res, next) => {
-  const { email, password } = req.body || {};
-
-  if (!email || !password) {
-    return res.status(400).json({
-      error: "Email and password are required",
-    });
-  }
-
+app.post("/api/login", loginValidators, async (req, res, next) => {
   try {
-    const user = await authService.loginUser(email, password);
+    const user = await authService.loginUser(req.body.email, req.body.password);
 
     if (!user) {
       return res.status(401).json({
@@ -99,8 +106,67 @@ app.post("/api/login", async (req, res, next) => {
       });
     }
 
-    // mock token for now; real sessions come with the database sprint
-    return res.json({ user, token: `mock-token-${user.id}` });
+    return res.json({ user, token: signToken(user) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Forgot password: makes a one-time reset link that works for 30 minutes.
+// There is no email service yet, so the link is printed in the back-end terminal instead of emailed.
+app.post("/api/forgot-password", forgotPasswordValidators, async (req, res) => {
+  try {
+    const result = await passwordResetService.requestPasswordReset(req.body.email);
+
+    if (result) {
+      const frontEnd = process.env.FRONT_END_URL || "http://localhost:5173";
+      console.log(
+        `Password reset link for ${req.body.email} (works for ${passwordResetService.RESET_LINK_MINUTES} minutes): ${frontEnd}/reset-password?token=${result.token}`,
+      );
+    }
+
+    // same answer either way, so nobody can use this page to find out which emails have accounts
+    return res.json({
+      message: "If an account uses that email, a reset link has been sent.",
+    });
+  } catch (error) {
+    console.error(error);
+    return res
+      .status(502)
+      .json({ error: "Could not start the password reset, please try again" });
+  }
+});
+
+app.post("/api/reset-password", resetPasswordValidators, async (req, res) => {
+  try {
+    const result = await passwordResetService.resetPassword(
+      req.body.token,
+      req.body.password,
+    );
+
+    if (result.error) {
+      return res.status(400).json({ error: result.error });
+    }
+
+    return res.json({ message: "Your password has been reset. You can log in now." });
+  } catch (error) {
+    console.error(error);
+    return res
+      .status(502)
+      .json({ error: "Could not reset the password, please try again" });
+  }
+});
+
+// Returns the logged-in user. Needs a valid JWT in the Authorization header.
+app.get("/api/me", requireAuth, async (req, res, next) => {
+  try {
+    const user = await authService.getUserById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    return res.json({ user });
   } catch (error) {
     return next(error);
   }
@@ -159,13 +225,36 @@ app.get("/api/households/invite/:code", async (req, res, next) => {
 });
 app.delete(
   "/api/households/:householdId/members/:memberId",
+  requireAuth,
+  removeRoommateValidators,
   async (req, res, next) => {
     try {
-      const result = await roommateService.removeRoommate({
-        householdId: req.params.householdId,
-        memberId: req.params.memberId,
-        requesterId: (req.body || {}).requesterId,
-      });
+      // the person removing is whoever is logged in, taken from their JWT
+      const result = await roommateService.removeRoommate(
+        {
+          householdId: req.params.householdId,
+          memberId: req.params.memberId,
+          requesterId: req.user.id,
+        },
+        {
+          // block the removal while the roommate still owes or is owed money
+          loadBalances: async (householdId) => {
+            const result = await loadHouseholdBalances(householdId, req.user.id);
+
+            if (result.error) {
+              throw new Error(result.error);
+            }
+
+            if (!result.balances.some(({ memberId }) => memberId === Number(req.params.memberId))) {
+              throw new Error("Could not verify the roommate's balance");
+            }
+
+            return Object.fromEntries(
+              result.balances.map(({ memberId, owes }) => [memberId, owes]),
+            );
+          },
+        },
+      );
 
       if (result.error) {
         return res.status(result.status).json({ error: result.error });
@@ -178,170 +267,155 @@ app.delete(
   },
 );
 
-const payments = [];
+app.get(
+  "/api/households/:householdId/balances",
+  requireAuth,
+  householdIdValidators,
+  async (req, res, next) => {
+    try {
+      const result = await loadHouseholdBalances(
+        req.params.householdId,
+        req.user.id,
+      );
 
-const getBalances = (householdId) => {
-  const householdMembers = members.filter((m) =>
-    m.household_ids.includes(householdId),
-  );
-  const householdExpenses = expenses.filter(
-    (e) => e.household_id === householdId,
-  );
-
-  return householdMembers.map((member) => {
-    let owes = 0;
-
-    householdExpenses.forEach((expense) => {
-      owes += expense.price / householdMembers.length;
-
-      if (expense.paid_by === member.id) {
-        owes -= expense.price;
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
       }
-    });
-    payments
-      .filter((p) => p.householdId === householdId)
-      .forEach((p) => {
-        if (p.fromMemberId === member.id) owes -= p.amount;
-        if (p.toMemberId === member.id) owes += p.amount;
+
+      return res.json(result);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
+app.get(
+  "/api/households/:householdId/debts",
+  requireAuth,
+  householdIdValidators,
+  async (req, res, next) => {
+    try {
+      const result = await loadHouseholdBalances(
+        req.params.householdId,
+        req.user.id,
+      );
+
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
+
+      return res.json({
+        householdId: result.householdId,
+        debts: buildDebts(result.balances),
       });
-    return {
-      memberId: member.id,
-      name: `${member.first_name} ${member.last_name}`,
-      owes: Math.round(owes * 100) / 100, // round to cents
-    };
-  });
-};
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
 
-app.use(createMoveOutRouter(getBalances));
+app.post(
+  "/api/households/:householdId/settle",
+  requireAuth,
+  settlePaymentValidators,
+  async (req, res, next) => {
+    try {
+      const result = await loadHouseholdBalances(
+        req.params.householdId,
+        req.user.id,
+      );
 
-const getDebts = (householdId) => {
-  const balances = getBalances(householdId);
-  const debtors = balances.filter((b) => b.owes > 0).map((b) => ({ ...b }));
-  const creditors = balances
-    .filter((b) => b.owes < 0)
-    .map((b) => ({ ...b, owes: -b.owes }));
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
 
-  const debts = [];
-  let i = 0;
-  let j = 0;
+      const { fromMemberId, toMemberId } = req.body;
+      const amount = Math.round(req.body.amount * 100) / 100;
 
-  while (i < debtors.length && j < creditors.length) {
-    const amount = Math.min(debtors[i].owes, creditors[j].owes);
+      if (fromMemberId !== req.user.id) {
+        return res.status(403).json({
+          error: "You can only record payments made by yourself",
+        });
+      }
 
-    debts.push({
-      fromMemberId: debtors[i].memberId,
-      fromName: debtors[i].name,
-      toMemberId: creditors[j].memberId,
-      toName: creditors[j].name,
-      amount: Math.round(amount * 100) / 100,
-    });
-    debtors[i].owes -= amount;
-    creditors[j].owes -= amount;
+      const payer = result.balances.find(
+        (balance) => balance.memberId === fromMemberId,
+      );
+      const payee = result.balances.find(
+        (balance) => balance.memberId === toMemberId,
+      );
 
-    if (debtors[i].owes < 0.01) i++;
-    if (creditors[j].owes < 0.01) j++;
-  }
-  return debts;
-};
+      if (!payer || !payee) {
+        return res.status(404).json({
+          error: "Both people must be members of this household",
+        });
+      }
 
-app.get("/api/households/:householdId/balances", (req, res) => {
-  const householdId = Number(req.params.householdId);
+      if (payer.owes <= 0) {
+        return res.status(400).json({
+          error: `${payer.name} does not owe anything`,
+        });
+      }
 
-  if (!Number.isInteger(householdId)) {
-    return res.status(400).json({ error: "householdId must be a number" });
-  }
+      if (amount > payer.owes) {
+        return res.status(400).json({
+          error: `${payer.name} only owes $${payer.owes.toFixed(2)}`,
+        });
+      }
 
-  const balances = getBalances(householdId);
+      const payment = await paymentService.savePayment(
+        req.params.householdId,
+        { fromMemberId, toMemberId, amount },
+      );
 
-  if (balances.length === 0) {
-    return res.status(404).json({ error: "Household not found" });
-  }
+      return res.status(201).json({
+        status: "success",
+        message: `${payer.name} paid ${payee.name} $${amount.toFixed(2)}`,
+        payment,
+      });
+    } catch (error) {
+      console.error(error);
 
-  res.json({ householdId, balances });
-});
-
-app.get("/api/households/:householdId/debts", (req, res) => {
-  const householdId = Number(req.params.householdId);
-
-  if (!Number.isInteger(householdId)) {
-    return res.status(400).json({ error: "householdId must be a number" });
-  }
-
-  if (getBalances(householdId).length === 0) {
-    return res.status(404).json({ error: "Household not found" });
-  }
-
-  res.json({ householdId, debts: getDebts(householdId) });
-});
-
-app.post("/api/households/:householdId/settle", (req, res) => {
-  const body = req.body || {};
-  const householdId = Number(req.params.householdId);
-  const fromMemberId = Number(body.fromMemberId);
-  const toMemberId = Number(body.toMemberId);
-  const amount = Math.round(Number(body.amount) * 100) / 100;
-
-  if (fromMemberId === toMemberId) {
-    return res.status(400).json({ error: "You cannot pay yourself" });
-  }
-
-  if (!(amount > 0)) {
-    return res.status(400).json({ error: "amount must be a positive number" });
-  }
-
-  const balances = getBalances(householdId);
-  const payer = balances.find((b) => b.memberId === fromMemberId);
-  const payee = balances.find((b) => b.memberId === toMemberId);
-
-  if (!payer || !payee) {
-    return res
-      .status(404)
-      .json({ error: "Both people must be members of this household" });
-  }
-  if (payer.owes <= 0) {
-    return res
-      .status(400)
-      .json({ error: `${payer.name} does not owe anything` });
-  }
-  if (amount > payer.owes) {
-    return res
-      .status(400)
-      .json({ error: `${payer.name} only owes $${payer.owes.toFixed(2)}` });
-  }
-  payments.push({ householdId, fromMemberId, toMemberId, amount });
-
-  res.status(201).json({
-    status: "success",
-    message: `${payer.name} paid ${payee.name} $${amount.toFixed(2)}`,
-    payment: {
-      householdId,
-      fromMemberId,
-      toMemberId,
-      amount,
-      settledAt: new Date().toISOString(),
-    },
-  });
-});
+      return res.status(502).json({
+        error: "Could not save the payment, please try again",
+      });
+    }
+  },
+);
 
 app.get(
   "/api/households/:householdId/members/:memberId/balance",
-  (req, res) => {
-    const householdId = Number(req.params.householdId);
-    const memberId = Number(req.params.memberId);
+  requireAuth,
+  memberBalanceValidators,
+  async (req, res, next) => {
+    try {
+      const result = await loadHouseholdBalances(
+        req.params.householdId,
+        req.user.id,
+      );
 
-    const balance = getBalances(householdId).find(
-      (b) => b.memberId === memberId,
-    );
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
 
-    if (!balance) {
-      return res
-        .status(404)
-        .json({ error: "Member not found in this household" });
+      const balance = result.balances.find(
+        (item) => item.memberId === req.params.memberId,
+      );
+
+      if (!balance) {
+        return res.status(404).json({
+          error: "Member not found in this household",
+        });
+      }
+
+      return res.json(balance);
+    } catch (error) {
+      return next(error);
     }
-
-    res.json(balance);
   },
 );
+
+
 app.get(
   "/api/households/:householdId/recurring-bills",
   async (req, res, next) => {
@@ -376,7 +450,7 @@ app.post(
 
 app.get("/api/households/:householdId/rent-split", async (req, res, next) => {
   try {
-    const result = await rentSplitService.getRentSplitMembers(
+    const result = await rentSplitService.getSavedRentSplit(
       req.params.householdId,
     );
 
@@ -390,26 +464,30 @@ app.get("/api/households/:householdId/rent-split", async (req, res, next) => {
   }
 });
 
-app.post("/api/households/:householdId/rent-split", async (req, res, next) => {
-  try {
-    const result = await rentSplitService.calculateRentSplit(
-      req.params.householdId,
-      req.body || {},
-    );
+app.post(
+  "/api/households/:householdId/rent-split",
+  rentSplitValidators,
+  async (req, res, next) => {
+    try {
+      const result = await rentSplitService.saveRentSplit(
+        req.params.householdId,
+        req.body || {},
+      );
 
-    if (result.errors) {
-      return res.status(400).json({ errors: result.errors });
+      if (result.errors) {
+        return res.status(400).json({ errors: result.errors });
+      }
+
+      if (result.error) {
+        return res.status(result.status).json({ error: result.error });
+      }
+
+      return res.json(result);
+    } catch (error) {
+      return next(error);
     }
-
-    if (result.error) {
-      return res.status(result.status).json({ error: result.error });
-    }
-
-    return res.json(result);
-  } catch (error) {
-    return next(error);
-  }
-});
+  },
+);
 
 app.get(
   "/api/households/:householdId/expenses",

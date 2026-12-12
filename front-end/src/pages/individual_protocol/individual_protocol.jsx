@@ -1,38 +1,55 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import axios from "axios";
 import "./individual_protocol.css";
 import { useNavigate } from "react-router-dom";
 import SplitLeaseLogo from "../../assets/splitlease-blank-background-logo.png";
+import { getCurrentUser } from "../login/authApi";
 
-const IndividualProtocol = (props) => {
+const IndividualProtocol = () => {
   const navigate = useNavigate();
-  const [protocol, setProtocol] = useState({
-    protocol_name: "",
-    protocol_description: "",
-    protocol_status: "",
-  });
+  const currentUser = getCurrentUser();
+  const householdId = currentUser?.householdId;
+
+  const [protocol, setProtocol] = useState(null);
   const [members, setMembers] = useState([]);
+  
+  useEffect(() => {
+    if (!householdId) {
+      return;
+    }
+    axios
+      .get(`/api/protocols?household_id=${householdId}`)
+      .then((response) => {
+        setProtocol(response.data?.[0] || null);
+      })
+      .catch((err) => {
+        console.error("Error fetching protocol:", err);
+      });
+  }, [householdId]);
 
   useEffect(() => {
-        axios.get("/api/protocols").then((response) => { 
-      setProtocol(response.data[0]); // pick the first protocol
+    axios
+    .get("/api/members")
+    .then((response) => {
+      setMembers(response.data || []);
+    })
+    .catch((err) => {
+      console.error("Error fetching members:", err);
     });
   }, []);
 
-  useEffect(() => {
-    axios.get("/api/members").then((response) => {
-      setMembers(response.data);
-    });
-  }, []);
-
-  const statuses = protocol.protocol_status.split(" - ");
-  const proposer = members[0];
-  const proposedBy = proposer
-    ? `${proposer.first_name} ${proposer.last_name}`
-    : "";
-  const protocolStatus = statuses.every((s) => s === "Agreed")
-    ? "Approved"
-    : "Pending";
+  const householdMembers = householdId
+    ? members.filter(
+        (m) =>
+          Array.isArray(m.household_ids) &&
+          m.household_ids.includes(Number(householdId))
+      )
+    : [];
+    
+  const approvedBy = Array.isArray(protocol?.approved_by)
+    ? protocol.approved_by
+    : [];
+  const protocolStatus = protocol?.status === "approved" ? "Approved" : "Pending";
 
   return (
     <div className="protocolContainer">
@@ -53,16 +70,19 @@ const IndividualProtocol = (props) => {
           </button>
         </div>
 
-        <h1 className="protocolTitle">{protocol.protocol_name}</h1>
+        <h1 className="protocolTitle">{protocol ? protocol.protocol_name : "No protocols found"}</h1>
 
-        <div className="protocolInfo">
-          <p>
-            Status of Protocol: {protocolStatus} <br />
-            Proposed by: {proposedBy}
-          </p>
-        </div>
-      </header>
+        {protocol && (
+          <div className="protocolInfo">
+            <p>
+              Status of Protocol: {protocolStatus} <br />
+              Proposed by: {protocol.proposed_by}
+            </p>
+          </div>
+          )}
+        </header>
 
+      { protocol && (
       <main className="protocolBody">
         <section className="descriptionSection">
           <div className="sectionHeaderRow">
@@ -81,12 +101,16 @@ const IndividualProtocol = (props) => {
         <section className="membersSection">
           <h2 className="sectionTitle">Members and status</h2>
           <div className="membersList">
-            {members.slice(0, 3).map((member, index) => (
+            {householdMembers.map((member) => (
               <div className="memberRow" key={member.id}>
                 <div className="memberName">
                   {member.first_name} {member.last_name}
                 </div>
-                <div className="memberStatus">{statuses[index]}</div>
+                <div className="memberStatus">
+                  {approvedBy.includes(String(member.id))
+                      ? "Approved"
+                      : "Pending"}
+                </div>
               </div>
             ))}
           </div>
@@ -111,6 +135,7 @@ const IndividualProtocol = (props) => {
           </button>
         </section>
       </main>
+      )}
     </div>
   );
 };

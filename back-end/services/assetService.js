@@ -23,4 +23,19 @@ const listHouseholdAssets = async (householdId, AssetModel = Asset) => {
   return assets.map(toAssetDto);
 };
 
-module.exports = { createAsset, listHouseholdAssets, toAssetDto };
+const findAssetById = (id, AssetModel = Asset) => AssetModel.findById(id);
+
+const updateAsset = async (id, changes, AssetModel = Asset) => {
+  const updated = await AssetModel.findByIdAndUpdate(id, changes, {
+    returnDocument: "after",
+    runValidators: true,
+  });
+  return updated ? toAssetDto(updated) : null;
+};
+
+const deleteAssetById = async (id, AssetModel = Asset) => {
+  const deleted = await AssetModel.findByIdAndDelete(id);
+  return deleted ? toAssetDto(deleted) : null;
+};
+
+module.exports = { createAsset, listHouseholdAssets, findAssetById, updateAsset, deleteAssetById, toAssetDto };

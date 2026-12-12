@@ -12,17 +12,32 @@ const AssetList = () => {
   const [assets, setAssets] = useState([]);
   const navigate = useNavigate();
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const loadAssets = () => {
     const user = getCurrentUser();
-    if (!user?.householdId) return;
+    if (!user?.householdId) {
+      setLoading(false);
+      setError("Select a household first to see its assets.");
+      return;
+    }
 
+    setLoading(true);
+    setError("");
     axios
       .get(`/api/households/${user.householdId}/assets`, {
         params: { memberId: user.id },
       })
       .then((response) => setAssets(response.data))
-      .catch((err) => console.error("Error getting assets:", err));
+      .catch((err) => {
+        console.error("Error getting assets:", err);
+        setError(
+          err.response?.data?.error ||
+            "Could not load assets. Is the back-end running?",
+        );
+      })
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -48,9 +63,8 @@ const AssetList = () => {
 
   return (
     <div className="asset-page-container">
-      <Header page_title="Assets" backTo="/household" />
-
       <main className="mainContainer">
+        <Header page_title="Assets" backTo="/household" />
         {/* Outer box */}
 
         <div className="action-container">
@@ -79,7 +93,11 @@ const AssetList = () => {
         {/* Inner box with grid */}
         <div className="asset-inner-container">
           <div className="asset-grid">
-            {filteredAssets.length > 0 ? (
+            {loading ? (
+              <p className="no-assets">Loading assets…</p>
+            ) : error ? (
+              <p className="no-assets">{error}</p>
+            ) : filteredAssets.length > 0 ? (
               filteredAssets.map((asset) => (
                 <div key={asset.id} className="asset-card">
                   <div className="asset-menu">

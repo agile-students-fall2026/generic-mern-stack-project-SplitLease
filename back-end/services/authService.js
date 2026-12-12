@@ -1,31 +1,6 @@
 const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const { signToken } = require("../utils/token");
-const localMembers = require("../mock-data/members.json");
-const loadLocalMembers = async () => localMembers;
-
-const loginUser = async (email, password, loadMembers = loadLocalMembers) => {
-  const members = await loadMembers();
-  const normalizedEmail = String(email).trim().toLowerCase();
-
-  const match = members.find(
-    (member) =>
-      String(member.email).toLowerCase() === normalizedEmail &&
-      member.password === password,
-  );
-
-  if (!match) {
-    return null;
-  }
-
-  return {
-    id: match.id,
-    firstName: match.first_name,
-    lastName: match.last_name,
-    email: match.email,
-    householdIds: match.household_ids,
-  };
-};
 
 const SALT_ROUNDS = 10;
 
@@ -36,6 +11,36 @@ const toUserDto = (user) => ({
   email: user.email,
   householdIds: user.householdIds || [],
 });
+
+// Checks the email and password against the accounts saved in MongoDB.
+// Returns the user (never the password hash), or null if the email or password is wrong.
+const loginUser = async (email, password, UserModel = User) => {
+  const normalizedEmail = String(email || "")
+    .trim()
+    .toLowerCase();
+
+  const user = await UserModel.findOne({ email: normalizedEmail }).lean();
+
+  if (!user) {
+    return null;
+  }
+
+  const passwordMatches = await bcrypt.compare(String(password || ""), user.passwordHash);
+
+  if (!passwordMatches) {
+    return null;
+  }
+
+  return toUserDto(user);
+};
+
+// Looks up the logged-in user by the id stored in their JWT.
+// Returns the user, or null if the account no longer exists.
+const getUserById = async (id, UserModel = User) => {
+  const user = await UserModel.findOne({ memberId: Number(id) }).lean();
+
+  return user ? toUserDto(user) : null;
+};
 
 // Saves a new account to MongoDB. The form is already checked by registerValidators,
 // so this only makes sure the email is free, hashes the password and stores the user.
@@ -79,4 +84,5 @@ const registerUser = async (form = {}, UserModel = User) => {
 module.exports = {
   loginUser,
   registerUser,
+  getUserById,
 };

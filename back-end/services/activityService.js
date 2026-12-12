@@ -1,57 +1,41 @@
-const localMembers = require("../mock-data/members.json");
-const localActivity = require("../mock-data/activity.json");
+const User = require("../models/User");
+const Expense = require("../models/Expense");
 
-const loadLocalData = async () => ({
-  members: localMembers,
-  activity: localActivity,
+const toMemberDto = (user) => ({
+  id: user.memberId,
+  first_name: user.firstName,
+  last_name: user.lastName,
 });
 
-// const loadMockarooData = async () => {
-//     const [membersResponse, activityResponse] = await Promise.all([
-//         axios.get(process.env.MOCKAROO_MEMBERS_API_URL),
-//         axios.get(process.env.MOCKAROO_ACTIVITY_API_URL),
-//     ])
-
-//     return {
-//         members: membersResponse.data,
-//         activity: activityResponse.data,
-//     }
-// }
+const toActivityDto = (expense) => ({
+  id: String(expense._id),
+  household_id: expense.householdId,
+  paid_by: expense.paidByMemberIds[0],
+  date: new Date(expense.createdAt).toISOString().slice(0, 10),
+  type: expense.kind === "recurring" ? "bill" : "expense",
+  name: expense.name,
+  amount: expense.amount,
+});
 
 const getHouseholdActivity = async (
   householdId,
-  now = new Date(),
-  loadData = loadLocalData,
+  UserModel = User,
+  ExpenseModel = Expense,
 ) => {
-  const { members: allMembers, activity: allActivity } = await loadData();
+  const normalizedHouseholdId = Number(householdId);
 
-  const members = allMembers.filter((member) =>
-    member.household_ids.includes(householdId),
-  );
-
-  const memberIds = members.map((member) => member.id);
-
-  const activity = allActivity.filter(
-    (entry) =>
-      entry.household_id === householdId && memberIds.includes(entry.paid_by),
-  );
-
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth();
-
-  const currentMonthBills = activity.filter((entry) => {
-    const [year, month] = entry.date.split("-").map(Number);
-
-    return (
-      entry.type === "bill" &&
-      year === currentYear &&
-      month - 1 === currentMonth
-    );
-  });
+  const [members, expenses] = await Promise.all([
+    UserModel.find({ householdIds: normalizedHouseholdId })
+      .select("memberId firstName lastName")
+      .lean(),
+    ExpenseModel.find({ householdId: normalizedHouseholdId })
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
 
   return {
-    members,
-    activity,
+    members: members.map(toMemberDto),
+    activity: expenses.map(toActivityDto),
   };
 };
 

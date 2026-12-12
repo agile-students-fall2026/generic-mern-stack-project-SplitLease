@@ -1,5 +1,5 @@
 const fs = require("fs");
-const { body, validationResult } = require("express-validator");
+const { body, check, param, query, validationResult } = require("express-validator");
 const members = require("../mock-data/members.json");
 
 const isLeapYear = (year) =>
@@ -84,7 +84,7 @@ const rejectAssetErrors = (req, res, next) => {
   return res.status(400).json({ status: "error", errors });
 };
 
-const createAssetValidators = [
+const assetFieldValidators = () => [
   body("name")
     .trim()
     .notEmpty()
@@ -116,6 +116,10 @@ const createAssetValidators = [
     .trim()
     .isLength({ max: 200 })
     .withMessage("Description cannot exceed 200 characters."),
+];
+
+const createAssetValidators = [
+  ...assetFieldValidators(),
 
   body("householdId")
     .isInt({ min: 1 })
@@ -132,4 +136,54 @@ const createAssetValidators = [
   rejectAssetErrors,
 ];
 
-module.exports = { createAssetValidators, checkDate, checkPaidBy };
+const updateAssetValidators = [
+  ...assetFieldValidators(),
+
+  body("paidBy").custom((value, { req }) => {
+    const householdMembers = members.filter((m) =>
+      m.household_ids.includes(req.asset.householdId),
+    );
+    const result = checkPaidBy(value, householdMembers);
+    if (result.error) throw new Error(result.error);
+    req.paidByNames = result.names;
+    return true;
+  }),
+
+  body("value")
+    .optional({ values: "falsy" })
+    .trim()
+    .not()
+    .matches(/^-/)
+    .withMessage("Value cannot be negative.")
+    .bail()
+    .matches(/^\d+(\.\d{1,2})?$/)
+    .withMessage("Value must be a number with at most two decimals.")
+    .toFloat(),
+
+  rejectAssetErrors,
+];
+
+const assetAccessValidators = [
+  param("id").isMongoId().withMessage("Asset id is not valid."),
+  check("memberId")
+    .isInt({ min: 1 })
+    .withMessage("memberId must be a positive integer.")
+    .toInt(),
+  rejectAssetErrors,
+];
+
+const listAssetValidators = [
+  param("householdId")
+    .isInt({ min: 1 })
+    .withMessage("householdId must be a positive integer.")
+    .toInt(),
+
+  query("memberId")
+    .isInt({ min: 1 })
+    .withMessage("memberId must be a positive integer.")
+    .toInt(),
+
+  rejectAssetErrors,
+];
+
+module.exports = { createAssetValidators, listAssetValidators, assetAccessValidators, updateAssetValidators, checkDate, checkPaidBy };

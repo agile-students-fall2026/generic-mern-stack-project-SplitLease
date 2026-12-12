@@ -146,6 +146,11 @@ body,
   margin-top: 12px;
 }
 
+.assetQuickInfo {
+  text-align: center;
+  margin: 4px 0 0;
+}
+
 .viewsAssetsButton {
   /* background-color: #7796CB; */
   width: 50%;
@@ -219,4 +224,17 @@ body,
   color: #b91c1c;
   text-align: center;
   margin: 8px 0;
+}
+
+.moveOutItemInfo {
+  display: flex;
+  flex-direction: column;
+}
+
+.moveOutItemTitle {
+  font-weight: 600;
+}
+
+.moveOutItemOwners {
+  font-size: 0.85rem;
 }

@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 // import SplitLeaseLogo from "../../assets/splitlease-blank-background-logo.png";
 import "./HouseholdDashboard.css";
 import axios from "axios";
 import Header from '../../components/Header';
-import { getCurrentUser } from "../login/authApi";
+import { getCurrentUser, saveCurrentUser } from "../login/authApi";
 
 const HouseholdDashboard = () => {
   const navigate = useNavigate();
@@ -24,21 +24,39 @@ const HouseholdDashboard = () => {
   }, []);
 
   const currentUser = getCurrentUser();
+  const householdId = currentUser?.householdId;
   const [balance, setBalance] = useState(null);
   const [protocols, setProtocols] = useState([]);
 
   useEffect(() => {
     const fetchProtocols = async () => {
-        try {
-          const response = await axios.get("/api/protocols");
-          setProtocols(response.data);
-        } catch (error) {
-          console.error("Error fetching protocols:", error);
-        }
-      };
+      if (!householdId) {
+        setProtocols([]);
+        return;
+      }
 
-      fetchProtocols();
-    }, []);
+      try {
+        const response = await axios.get(`/api/protocols?household_id=${householdId}`);
+        setProtocols(response.data);
+      } catch (error) {
+        console.error("Error fetching protocols:", error);
+      }
+    };
+
+    fetchProtocols();
+  }, [householdId]);
+
+  const memberId = currentUser?.id;
+  const [assetCount, setAssetCount] = useState(null);
+
+  useEffect(() => {
+    if (!householdId || !memberId) return;
+
+    axios
+      .get(`/api/households/${householdId}/assets`, { params: { memberId } })
+      .then((response) => setAssetCount(response.data.length))
+      .catch((error) => console.error("Error fetching asset count:", error));
+  }, [householdId, memberId]);
 
   const getAssetOwnerId = (asset) => 
     asset.owner_id !== undefined ? asset.owner_id : (asset.paid_by ?? null);
@@ -67,12 +85,8 @@ const HouseholdDashboard = () => {
       );
       const assets = response.data || [];
       setHouseholdAssets(assets);
-      // preselect items
-      setSelectedAssetIds(
-        assets
-          .filter((asset) => getAssetOwnerId(asset) === currentUser.id)
-          .map((asset) => asset.id),
-      );
+      // removed feature which preselects items
+      setSelectedAssetIds([]);
       } catch (error) {
         console.error("Error loading household assets:", error);
         setMoveOutError(
@@ -106,6 +120,17 @@ const HouseholdDashboard = () => {
             keptItemIds: selectedAssetIds,
           },
         );
+        const updatedUser ={
+          ...currentUser,
+          householdIds: Array.isArray(currentUser.householdIds)
+            ? currentUser.householdIds.filter(
+              (id) => id !== currentUser.householdId,
+            )
+            : [],
+        };
+        delete updatedUser.householdId;
+        saveCurrentUser(updatedUser);
+
         setFinalBuyoutAmount(response.data.finalAmount);
         setShowMoveOutModal(false);
       } catch (error) {
@@ -187,13 +212,13 @@ const HouseholdDashboard = () => {
             >
               View Assets Page
             </button>
-            <p className="assetQuickInfo"># of Assets: 5</p>
             <button
               className="primaryButton"
               onClick={() => navigate("/assets/create")}
             >
               Quick Create Asset
             </button>
+            <p className="assetQuickInfo"># of Assets: {assetCount ?? "–"}</p>
           </div>
         </div>
 
@@ -263,8 +288,8 @@ const HouseholdDashboard = () => {
           >
           <h2 className="sectionTitle">Move Out Protocol</h2>
           <p className="fieldText">
-            Your owned items are pre-selected. Uncheck items to leave them
-            behind, or check other household items to buy them out.
+            Select the items you are keeping. Unselected items will remain with the
+            household.
           </p>
     
           {moveOutError && <p className="moveOutError">{moveOutError}</p>}
@@ -276,9 +301,16 @@ const HouseholdDashboard = () => {
               <p className="fieldText">No assets in this household.</p>
             ) : (
               <div className="moveOutList">
-                {householdAssets.map((asset) => {
+                 {householdAssets.map((asset) => {
                   const ownerId = getAssetOwnerId(asset);
-                  const isOwner = ownerId === currentUser?.id;
+                  const ownerMember =
+                    ownerId !== null ? members.find((m) => m.id === ownerId) : null;
+                  const ownersText =
+                    asset.paidBy ||
+                    (ownerMember
+                      ? `${ownerMember.first_name} ${ownerMember.last_name}`.trim()
+                      : "Shared");
+
                   return (
                     <label key={asset.id} className="moveOutItemRow">
                       <input
@@ -286,14 +318,12 @@ const HouseholdDashboard = () => {
                         checked={selectedAssetIds.includes(asset.id)}
                         onChange={() => toggleAssetSelection(asset.id)}
                       />
-                      <span>
-                        {asset.asset_name} (${Number(asset.price).toFixed(2)})
-                        {ownerId === null
-                          ? " — Shared"
-                          : isOwner
-                            ? " — Owned by you"
-                            : " — Owned by another roommate"}
-                      </span>
+                      <div className="moveOutItemInfo">
+                        <span className="moveOutItemTitle">
+                          {asset.asset_name} (${Number(asset.price).toFixed(2)})
+                        </span>
+                        <span className="moveOutItemOwners">Owner(s): {ownersText}</span>
+                      </div>
                     </label>
                   );
                 })}

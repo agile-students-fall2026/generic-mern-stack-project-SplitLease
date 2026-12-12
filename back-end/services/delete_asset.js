@@ -1,20 +1,21 @@
 const express = require("express");
-const { getAssets, removeAsset } = require("./purchase_asset");
+const { findAssetById, deleteAssetById } = require("./assetService");
+const { assetAccessValidators } = require("../validators/assetValidators");
 const members = require("../mock-data/members.json");
 
 const router = express.Router();
 
-router.delete("/api/assets/:id", (req, res) => {
-  const asset = getAssets().find((a) => a.id === Number(req.params.id));
+router.delete("/api/assets/:id", assetAccessValidators, async (req, res) => {
+  const asset = await findAssetById(req.params.id);
   if (!asset) {
     return res
       .status(404)
       .json({ status: "error", message: "Asset not found." });
   }
 
-  const memberId = Number(req.body?.memberId);
+  const memberId = req.body.memberId;
   const isMember = members.some(
-    (m) => m.id === memberId && m.household_ids.includes(asset.household_id),
+    (m) => m.id === memberId && m.household_ids.includes(asset.householdId),
   );
   if (!isMember) {
     return res.status(403).json({
@@ -23,8 +24,8 @@ router.delete("/api/assets/:id", (req, res) => {
     });
   }
 
-  removeAsset(asset.id);
-  res.json({ status: "success", deletedId: asset.id });
+  await deleteAssetById(req.params.id);
+  res.json({ status: "success", deletedId: req.params.id });
 });
 
 module.exports = router;
