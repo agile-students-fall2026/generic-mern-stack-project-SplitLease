@@ -2,8 +2,6 @@ const mongoose = require("mongoose")
 const Schema = mongoose.Schema
 const crypto = require('crypto')
 
-// const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-
 const generateInviteCode = () => crypto.randomBytes(3).toString("hex").toUpperCase()
   
 

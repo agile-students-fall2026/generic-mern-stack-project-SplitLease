@@ -121,16 +121,42 @@ app.post("/api/register", registerValidators, async (req, res, next) => {
   }
 });
 
-app.post("/api/households", (req, res) => {
-  const result = householdService.createHousehold(req.body || {});
+app.post("/api/households", async (req, res, next) => {
+  try{
+    const result = await householdService.createHousehold(req.body || {});
 
-  if (result.errors) {
-    return res.status(400).json({ errors: result.errors });
+    if (result.errors) {
+      return res.status(400).json({ errors: result.errors });
+    
+    } 
+    return res.status(201).json(result);
+  }catch (error) {
+    return next(error);
   }
-
-  return res.status(201).json(result);
 });
+app.get("/api/households/invite/:code", async (req, res, next) => {
+  try {
+    const household = await householdService.findHouseholdByInviteCode(
+      req.params.code,
+    );
 
+    if (!household) {
+      return res.status(404).json({ error: "That invite code is not valid." });
+    }
+
+    return res.json({
+      household: {
+        household_id: household._id.toString(),
+        household_name: household.name,
+        address: household.address,
+        invite_code: household.inviteCode,
+        member_count: household.members_ids.length,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
 app.delete(
   "/api/households/:householdId/members/:memberId",
   async (req, res, next) => {
