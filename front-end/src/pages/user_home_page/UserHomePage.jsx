@@ -11,6 +11,7 @@ function UserHomePage() {
   const navigate = useNavigate();
 
   const [households, setHouseholds] = useState([]);
+  const [balance, setBalance] = useState(null);
 
   useEffect(() => {
     const fetchHouseholds = async () => {
@@ -21,13 +22,36 @@ function UserHomePage() {
         console.error("Error fetching households:", error);
       }
     };
+    const fetchBalance = async () => {
+      try {
+        const response = await axios.get("/api/me/balance");
+        setBalance(response.data.owes);
+      } catch (error) {
+        console.error("Error fetching balance:", error);
+      }
+    };
 
     fetchHouseholds();
+    fetchBalance();
   }, []);
 
   return (
     <div className="mainContainer">
       <HeaderHome user={userName} />
+
+
+      <div className="sectionContainer">
+        <p className="sectionTitle">My Balance</p>
+          {balance === null ? (
+            <p className="householdEmpty">Loading balance...</p>
+          ) : balance > 0 ? (
+            <p className="balanceOwe">You owe ${balance.toFixed(2)}</p>
+          ) : balance < 0 ? (
+            <p className="balanceOwed">You are owed ${Math.abs(balance).toFixed(2)}</p>
+          ) : (
+            <p className="balanceSettled">You're all settled up</p>
+          )}
+      </div>
 
       <div className="sectionContainer">
         <p className="sectionTitle">My Households</p>
