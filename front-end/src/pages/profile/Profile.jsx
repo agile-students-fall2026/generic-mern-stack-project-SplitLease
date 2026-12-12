@@ -15,24 +15,17 @@ const Profile = () => {
     });
 
     useEffect(() => {
-        axios.get("/api/members")
+        axios.get("/api/me")
             .then(({ data }) => {
-                const first = data[0];
-
-            if (!first){
-                console.error('No members');
-                return;
-            }
-
-            setUser(currentUser => ({
-                ...currentUser,
-                firstName: first.first_name,
-                lastName: first.last_name,
-                email: first.email
-            }));
-        })
-        .catch(error => {
-            console.error('Error fetching member: ', error);
+                setUser(currentUser => ({
+                    ...currentUser,
+                    firstName: data.user.firstName,
+                    lastName: data.user.lastName,
+                    email: data.user.email,
+                }));
+            })
+            .catch(error => {
+                console.error('Error fetching member: ', error);
             });
     }, []);
 
