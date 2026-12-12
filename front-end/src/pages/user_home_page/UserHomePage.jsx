@@ -15,19 +15,8 @@ function UserHomePage() {
   useEffect(() => {
     const fetchHouseholds = async () => {
       try {
-        const response = await axios.get("/api/households");
-        const uniqueHouseholds = response.data.filter(
-          (household, index, self) =>
-            index ===
-            self.findIndex(
-              (h) => h.household_name === household.household_name,
-            ),
-        );
-        const user = getCurrentUser();
-        const mine = uniqueHouseholds.filter((h) =>
-          user?.householdIds?.includes(h.id),
-        );
-        setHouseholds(mine);
+        const response = await axios.get("/api/my-households");
+        setHouseholds(response.data);
       } catch (error) {
         console.error("Error fetching households:", error);
       }
@@ -54,13 +43,13 @@ function UserHomePage() {
           ) : (
             households.map((household, index) => (
               <button
-                key={household.id || index}
+                key={household.householdId || index}
                 type="button"
                 className="listRow"
                 onClick={() => {
                   saveCurrentUser({
                     ...getCurrentUser(),
-                    householdId: household.id,
+                    householdId: household.householdId,
                   });
                   navigate("/household");
                 }}

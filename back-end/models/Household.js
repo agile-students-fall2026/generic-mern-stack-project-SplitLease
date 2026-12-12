@@ -7,6 +7,11 @@ const generateInviteCode = () => crypto.randomBytes(3).toString("hex").toUpperCa
 
 //household schema
 const HouseholdSchema = new Schema({
+householdId: {
+    type: Number,
+    unique: true,
+    required: true,
+},
 name: {
     type: String,
     required: true
@@ -25,7 +30,7 @@ owner_id: {
     default: null 
 },
 members_ids: {
-    type: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    type: [Number],
     default: [],
     index: true,
     
@@ -46,6 +51,15 @@ HouseholdSchema.pre('validate', async function () {
     }
   
   throw new Error('Could not generate a unique invite code')
+})
+
+const FIRST_HOUSEHOLD_ID = 100
+HouseholdSchema.pre('validate', async function () {
+    if (this.householdId) return
+    const newest = await this.constructor.findOne().sort({ householdId: -1 })
+    this.householdId = newest && newest.householdId
+        ? newest.householdId + 1
+        : FIRST_HOUSEHOLD_ID
 })
 
 const Household = mongoose.model('Household', HouseholdSchema)

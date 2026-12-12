@@ -51,6 +51,14 @@ const JoinHousehold = () => {
     setFoundHousehold(null);
   }
   };
+  const handleJoin = async () => {
+  try {
+    await axios.post("/api/households/join", { inviteCode: inviteCode.trim() });
+    navigate("/home");
+  } catch (err) {
+    setMessage("Could not join this household. Please try again.");
+  }
+  };
   const memberCount = foundHousehold ? foundHousehold.member_count || 0 : 0;
 
   return (
@@ -83,7 +91,7 @@ const JoinHousehold = () => {
         household={foundHousehold}
         memberCount={memberCount}
         hasSearched={hasSearched}
-        onJoin={() => navigate("/household")}
+        onJoin={handleJoin}
       />
     </div>
   );

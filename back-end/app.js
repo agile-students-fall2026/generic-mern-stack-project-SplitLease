@@ -19,6 +19,7 @@ const {
 const { signToken } = require("./utils/token");
 const requireAuth = require("./middleware/requireAuth");
 const householdService = require("./services/householdService");
+const User = require("./models/User");
 const roommateService = require("./services/roommateService");
 const recurringBillService = require("./services/recurringBillService");
 const expenseService = require("./services/expenseService");
@@ -26,6 +27,8 @@ const rentSplitService = require("./services/rentSplitService");
 const paymentService = require("./services/paymentService");
 const { settlePaymentValidators } = require("./validators/paymentValidators");
 const { removeRoommateValidators } = require("./validators/roommateValidators");
+const { createHouseholdValidators, 
+        joinHouseholdValidators } = require("./validators/householdValidators");
 const deleteAssetRouter = require("./services/delete_asset");
 const { router: itemValueRouter } = require("./services/item_value");
 const { createMoveOutRouter } = require("./services/move_out");
@@ -187,14 +190,19 @@ app.post("/api/register", registerValidators, async (req, res, next) => {
   }
 });
 
-app.post("/api/households", async (req, res, next) => {
+app.post("/api/households", requireAuth, createHouseholdValidators, async (req, res, next) => {
   try{
-    const result = await householdService.createHousehold(req.body || {});
-
+    const result = await householdService.createHousehold({ ...req.body, ownerId: req.user.id });
     if (result.errors) {
       return res.status(400).json({ errors: result.errors });
     
     } 
+
+    await User.updateOne(
+      { memberId: req.user.id },
+      { $addToSet: { householdIds: result.household.household_id } }
+    );
+
     return res.status(201).json(result);
   }catch (error) {
     return next(error);
@@ -212,7 +220,7 @@ app.get("/api/households/invite/:code", async (req, res, next) => {
 
     return res.json({
       household: {
-        household_id: household._id.toString(),
+        household_id: household.householdId,
         household_name: household.name,
         address: household.address,
         invite_code: household.inviteCode,
@@ -223,6 +231,54 @@ app.get("/api/households/invite/:code", async (req, res, next) => {
     return next(error);
   }
 });
+
+app.get("/api/my-households", requireAuth, async (req, res, next) => {
+  try {
+    const households = await householdService.findHouseholdsForMember(req.user.id);
+    return res.json(households);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/households/join", requireAuth, joinHouseholdValidators, async (req, res, next) => {
+  try {
+    const household = await householdService.joinHousehold(req.body.inviteCode, req.user.id);
+    if (!household) {
+      return res.status(404).json({ error: "That invite code is not valid." });
+    }
+    await User.updateOne(
+      { memberId: req.user.id },
+      { $addToSet: { householdIds: household.householdId } }
+    );
+    return res.json({
+      household: {
+        household_id: household.householdId,
+        household_name: household.name,
+        member_count: household.members_ids.length,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/households/:householdId/members", requireAuth, async (req, res, next) => {
+  try {
+    const householdId = Number(req.params.householdId);
+    if (!Number.isInteger(householdId)) {
+      return res.status(400).json({ error: "householdId must be a number" });
+    }
+    const users = await User.find({ householdIds: householdId }).lean();
+    return res.json(
+      users.map((u) => ({ id: u.memberId, first_name: u.firstName, last_name: u.lastName }))
+    );
+  } catch (error) {
+    return next(error);
+  }
+});
+
+
 app.delete(
   "/api/households/:householdId/members/:memberId",
   requireAuth,

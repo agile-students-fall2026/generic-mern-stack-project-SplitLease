@@ -65,15 +65,15 @@ const Profile = () => {
                         <button className="settings-button">
                             <span>Name</span>
                         </button>
-                        <button className="settings-button">
+                        {/* <button className="settings-button">
                             <span>Profile Picture</span>
-                        </button>
+                        </button> */}
                         <button className="settings-button">
                             <span>Preferred Payment</span>
                         </button>
-                        <button className="settings-button">
+                        {/* <button className="settings-button">
                             <span>Account Security</span>
-                        </button>
+                        </button> */}
                     </div>
 
                     <div className="logout-container">
