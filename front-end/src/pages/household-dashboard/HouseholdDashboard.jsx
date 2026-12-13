@@ -9,6 +9,13 @@ import { getCurrentUser, saveCurrentUser } from "../login/authApi";
 const HouseholdDashboard = () => {
   const navigate = useNavigate();
   const [members, setMembers] = useState([]);
+  const [memberSearch, setMemberSearch] = useState("");
+  const searchText = memberSearch.trim().toLowerCase();
+  const filteredMembers = members.filter((member) =>
+    `${member.first_name ?? ""} ${member.last_name ?? ""}`
+      .toLowerCase()
+      .includes(searchText),
+  );
   const currentUser = getCurrentUser();
   const householdId = currentUser?.householdId;
 
@@ -218,17 +225,21 @@ const HouseholdDashboard = () => {
           <div className="manageMembersSubheader">
             <p className="memberQuickInfo">Number of Members: {members.length}</p>
             <input
-              type="text"
+              type="search"
               className="textField"
               placeholder="search members"
+              value={memberSearch}
+              onChange={(e) => setMemberSearch(e.target.value)}
             />
           </div>
 
           <div className="dashboardMembers">
             {members.length === 0 ? (
               <p className="dashboardEmpty">No members available.</p>
-            ) : (
-              members.map((member, index) => (
+            ) : filteredMembers.length === 0 ? (
+              <p className="dashboardEmpty">No members match "{memberSearch}".</p>
+            ):(
+              filteredMembers.map((member, index) => (
                 <button
                   key={member.id || index}
                   type="button"
@@ -240,7 +251,7 @@ const HouseholdDashboard = () => {
               ))
             )}
           </div>
-          {members.length > 4 && (
+          {filteredMembers.length > 4 && (
           <p className="scrollMessage">Scroll down to see more</p>
           )}
           <button
