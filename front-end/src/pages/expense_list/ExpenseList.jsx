@@ -38,6 +38,8 @@ const ExpenseList = () => {
   const [creating, setCreating] = useState(false)
   const [settlingExpenseId, setSettlingExpenseId] = useState(null)
   const [memberSearch, setMemberSearch] = useState("")
+  const [expenseSearch, setExpenseSearch] = useState("")
+  const [expenseTypeFilter, setExpenseTypeFilter] = useState("all")
 
   const selectedExpense = expenses.find(
     (expense) => expense.id === selectedExpenseId,
@@ -90,6 +92,19 @@ const ExpenseList = () => {
       .filter((member) => liableIds.includes(Number(member.id)))
       .map((member) => `${member.firstName} ${member.lastName}`);
   };
+
+  const filteredExpenses = expenses.filter((expense) => {
+    const searchTerm = expenseSearch.trim().toLowerCase()
+    const matchesSearch =
+      !searchTerm ||
+      expense.name.toLowerCase().includes(searchTerm) ||
+      expense.description?.toLowerCase().includes(searchTerm)
+
+    const matchesType =
+      expenseTypeFilter === "all" || expense.kind === expenseTypeFilter
+
+    return matchesSearch && matchesType
+  })
 
   const unpaidExpenses = expenses.filter(
     (expense) =>
@@ -296,23 +311,58 @@ const ExpenseList = () => {
       <div className="sectionContainer">
         <h2 className="sectionTitle">Expenses</h2>
 
+        <div className="expenseListControls">
+          <div>
+            <label className="expenseLabel" htmlFor="expenseSearch">
+              Search expenses
+            </label>
+            <input
+              className="textField"
+              id="expenseSearch"
+              type="search"
+              value={expenseSearch}
+              onChange={(event) => setExpenseSearch(event.target.value)}
+              placeholder="Search by name or description"
+            />
+          </div>
+
+          <div>
+            <label className="expenseLabel" htmlFor="expenseTypeFilter">
+              Filter by type
+            </label>
+            <select
+              className="textField"
+              id="expenseTypeFilter"
+              value={expenseTypeFilter}
+              onChange={(event) => setExpenseTypeFilter(event.target.value)}
+            >
+              <option value="all">All expenses</option>
+              <option value="one-time">One-time expenses</option>
+              <option value="recurring">Recurring expenses</option>
+              <option value="other">Other expenses</option>
+            </select>
+          </div>
+        </div>
+
         {loading ? (
           <p>Loading expenses...</p>
         ) : expenses.length === 0 ? (
           <p>There are currently no expenses available.</p>
+        ) : filteredExpenses.length === 0 ? (
+          <p>No expenses match your search and filter.</p>
         ) : (
           <div className="expenseRows">
-          {expenses.map((expense) => (
-            <div key={expense.id} className="expense-item">
-              <button
-                type="button"
-                className="listRow"
-                onClick={() => setSelectedExpenseId(expense.id)}
-              >
-                {expense.name}
-              </button>
-            </div>
-          ))}
+            {filteredExpenses.map((expense) => (
+              <div key={expense.id} className="expense-item">
+                <button
+                  type="button"
+                  className="listRow"
+                  onClick={() => setSelectedExpenseId(expense.id)}
+                >
+                  {expense.name}
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -330,26 +380,26 @@ const ExpenseList = () => {
           <p>You have no expenses to settle.</p>
         ) : (
           <div className="expenseRows">
-          {unpaidExpenses.map((expense) => (
-            <div key={expense.id} className="listRow expenseSettleRow">
-              <button
-                type="button"
-                className="expenseRowName"
-                onClick={() => setSelectedExpenseId(expense.id)}
-              >
-                {expense.name}
-              </button>
+            {unpaidExpenses.map((expense) => (
+              <div key={expense.id} className="listRow expenseSettleRow">
+                <button
+                  type="button"
+                  className="expenseRowName"
+                  onClick={() => setSelectedExpenseId(expense.id)}
+                >
+                  {expense.name}
+                </button>
 
-              <button
-                type="button"
-                className="primaryButton expenseSettleButton"
-                disabled={settlingExpenseId === expense.id}
-                onClick={() => handleSettle(expense.id)}
-              >
-                {settlingExpenseId === expense.id ? "Settling..." : "Settle"}
-              </button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  className="primaryButton expenseSettleButton"
+                  disabled={settlingExpenseId === expense.id}
+                  onClick={() => handleSettle(expense.id)}
+                >
+                  {settlingExpenseId === expense.id ? "Settling..." : "Settle"}
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
