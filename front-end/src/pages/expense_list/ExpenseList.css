@@ -200,3 +200,16 @@
   color: #26734d;
   font-weight: 600;
 }
+
+.expenseListControls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 600px) {
+  .expenseListControls {
+    grid-template-columns: 1fr;
+  }
+}
