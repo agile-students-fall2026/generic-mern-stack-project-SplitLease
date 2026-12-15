@@ -86,10 +86,11 @@ const CreateHousehold = () => {
   // after the household is made, show the invite code so roommates can join
   if (created) {
     return (
-      <div className="mainContainer create-household-page">
-        <HeaderButtons page_title="Household Created" backTo="/home" />
+      <div className="create-page-container create-household-page">
+        <HeaderButtons backTo="/home" />
         <main className="form-main-container">
           <div className="household-form household-created">
+            <h1>Household Created</h1>
             <p className="fieldText">
               <strong>{created.household.name}</strong> is ready.
             </p>
@@ -113,11 +114,14 @@ const CreateHousehold = () => {
   }
 
   return (
-    <div className="mainContainer create-household-page">
-    <HeaderButtons page_title="Create Household" backTo="/home" />
+    <div className="create-page-container create-household-page">
+    <HeaderButtons backTo="/home" />
 
      <main className="form-main-container">
       <form className="household-form" onSubmit={handleSubmit} noValidate> 
+
+      <h1>Create Household</h1>
+
         <div className="form-group">
             <label htmlFor="name">Household Name</label>
             <input
