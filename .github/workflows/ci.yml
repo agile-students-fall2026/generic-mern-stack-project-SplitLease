@@ -25,6 +25,8 @@ jobs:
 
       - name: Run back-end tests (Mocha/Chai)
         working-directory: back-end
+        env:
+          JWT_SECRET: test-secret
         run: npm test
 
       - name: Install front-end dependencies
