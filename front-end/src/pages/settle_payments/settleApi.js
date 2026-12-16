@@ -28,3 +28,11 @@ export const getDebts = async (householdId) => {
 
   return data;
 };
+
+export const getMembers = async (householdId) => {
+  const { data } = await axios.get(
+    `/api/households/${householdId}/members`,
+  );
+
+  return data;
+};
