@@ -66,57 +66,92 @@ const loadHouseholdBalances = async (
     PaymentModel.find({ householdId: houseId }).sort({ settledAt: 1 }).lean(),
   ]);
 
+  const toBalance = (member, former = false) => ({
+    memberId: member.memberId,
+    name: `${member.firstName} ${member.lastName || ""}`.trim(),
+    cents: 0,
+    former,
+  });
+
   const balances = new Map(
-    members.map((member) => [
-      member.memberId,
-      {
-        memberId: member.memberId,
-        name: `${member.firstName} ${member.lastName}`.trim(),
-        cents: 0,
-      },
-    ]),
+    members.map((member) => [member.memberId, toBalance(member)]),
   );
 
-    for (const expense of expenses) {
-        const payer = balances.get(Number(expense.paidByMemberIds?.[0]));
-        const shares = expenseShares(expense, members);
+  const referencedIds = new Set();
 
-        if (!payer || !shares || shares.some((share) => !balances.has(share.memberId))) {
-            return {
-            status: 409,
-            error: "A saved expense cannot be matched to this household's members",
-            };
-        }
+  for (const expense of expenses) {
+    referencedIds.add(Number(expense.paidByMemberIds?.[0]));
+    for (const split of expense.splits || []) {
+      referencedIds.add(Number(split.memberId));
+    }
+  }
 
-        payer.cents -= toCents(expense.amount);
+  for (const payment of payments) {
+    referencedIds.add(Number(payment.fromMemberId));
+    referencedIds.add(Number(payment.toMemberId));
+  }
 
-        for (const share of shares) {
-            balances.get(share.memberId).cents += share.amount;
-        }
+  const formerIds = [...referencedIds].filter(
+    (id) => Number.isInteger(id) && id > 0 && !balances.has(id),
+  );
+
+  if (formerIds.length > 0) {
+    const formerUsers = await UserModel.find({ memberId: { $in: formerIds } })
+      .sort({ memberId: 1 })
+      .lean();
+
+    for (const id of formerIds) {
+      const user = formerUsers.find((u) => u.memberId === id);
+      balances.set(
+        id,
+        toBalance(user || { memberId: id, firstName: "Former roommate", lastName: `#${id}` }, true),
+      );
+    }
+  }
+
+  for (const expense of expenses) {
+    const payer = balances.get(Number(expense.paidByMemberIds?.[0]));
+    const shares = expenseShares(expense, members);
+
+    if (!payer || !shares || shares.some((share) => !balances.has(share.memberId))) {
+      return {
+        status: 409,
+        error: "A saved expense cannot be matched to this household's members",
+      };
     }
 
-    for (const payment of payments) {
-        const payer = balances.get(Number(payment.fromMemberId));
-        const payee = balances.get(Number(payment.toMemberId));
+    payer.cents -= toCents(expense.amount);
 
-        if (!payer || !payee) {
-            return {
-            status: 409,
-            error: "A saved payment cannot be matched to this household's members",
-            };
-        }
-
-        const amount = toCents(payment.amount);
-        payer.cents -= amount;
-        payee.cents += amount;
+    for (const share of shares) {
+      balances.get(share.memberId).cents += share.amount;
     }
+  }
+
+  for (const payment of payments) {
+    const payer = balances.get(Number(payment.fromMemberId));
+    const payee = balances.get(Number(payment.toMemberId));
+
+    if (!payer || !payee) {
+      return {
+        status: 409,
+        error: "A saved payment cannot be matched to this household's members",
+      };
+    }
+
+    const amount = toCents(payment.amount);
+    payer.cents -= amount;
+    payee.cents += amount;
+  }
 
   return {
     householdId: houseId,
-    balances: [...balances.values()].map(({ cents, ...balance }) => ({
-      ...balance,
-      owes: fromCents(cents),
-    })),
+    balances: [...balances.values()]
+      .filter((balance) => !balance.former || balance.cents !== 0)
+      .map(({ cents, former, ...balance }) => ({
+        ...balance,
+        ...(former ? { former: true } : {}),
+        owes: fromCents(cents),
+      })),
   };
 };
 

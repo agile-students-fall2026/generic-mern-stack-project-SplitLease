@@ -49,6 +49,17 @@ const SettlePayments = () => {
     (debt) => debt.fromMemberId === currentMemberId,
   );
 
+  const payableRoommates = [
+    ...roommates,
+    ...outgoingDebts
+      .filter((debt) => !roommates.some((r) => Number(r.id) === debt.toMemberId))
+      .map((debt) => ({
+        id: debt.toMemberId,
+        first_name: debt.toName,
+        last_name: "(moved out)",
+      })),
+  ];
+
   const incomingDebts = debts.filter(
     (debt) => debt.toMemberId === currentMemberId,
   );
@@ -188,12 +199,12 @@ const SettlePayments = () => {
           className="textField"
           value={toMemberId}
           onChange={(event) => setToMemberId(event.target.value)}
-          disabled={roommates.length === 0}
+          disabled={payableRoommates.length === 0}
           required
         >
           <option value="">Choose who to pay</option>
 
-          {roommates.map((roommate) => {
+          {payableRoommates.map((roommate) => {
             const debt = outgoingDebts.find(
               (d) => d.toMemberId === Number(roommate.id),
             );

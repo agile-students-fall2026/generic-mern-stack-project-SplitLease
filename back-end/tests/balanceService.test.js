@@ -7,9 +7,11 @@ const {
 
 const makeModels = ({ members, expenses = [], payments = [] }) => ({
   UserModel: {
-    find: () => ({
+    find: (filter) => ({
       sort: () => ({
-        lean: async () => members,
+        lean: async () => filter.memberId?.$in
+        ? [{ memberId: 9, firstName: "Old", lastName: "Roommate" }]
+        : members,
       }),
     }),
   },
@@ -164,15 +166,16 @@ describe("balanceService", () => {
     expect(buildDebts(result.balances)).to.deep.equal([]);
   });
 
-    it("rejects a payment whose recipient is outside the household", async () => {
-    const result = await loadHouseholdBalances(1, 1, makeModels({
+  it("keeps a former roommate who still has a balance after leaving", async () => {    const result = await loadHouseholdBalances(1, 1, makeModels({
         members,
         payments: [{ fromMemberId: 2, toMemberId: 99, amount: 5 }],
     }));
 
-    expect(result).to.deep.equal({
-        status: 409,
-        error: "A saved payment cannot be matched to this household's members",
+    expect(result.balances[3]).to.deep.equal({
+        memberId: 99,
+        name: "Former roommate #99",
+        former: true,
+        owes: 5,
     });
     });
 
