@@ -59,14 +59,9 @@ const ManageMembersPage = () => {
       try {
         const response = await axios.get(`/api/households/${getCurrentUser()?.householdId}/members`);
         setMembers(response.data);
-        // if (Array.isArray(response.data)) {
-        //   setMembers(response.data);
-        // } else {
-        //   console.error("Members response was not a list:", response.data);
-        // }
+
       } catch (e) {
         console.error("Could not fetch the members", e);
-        // console.error(e);
       }
     };
     fetchMembers();
