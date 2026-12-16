@@ -18,7 +18,7 @@ const ManageMemberRow = (
     };
 
     return(
-        <div className='rowContainer'>
+        <div className='listRow memberRow'>
             <p className='memberNm'> {first_name} {last_name} </p>
             <div className='rowButtons'>
                 {confirming ? (
