@@ -71,6 +71,26 @@ Then open http://localhost:8080.
 - Continuous Integration (GitHub Actions): .github/workflows/ci.yml runs npm test (Mocha/Chai) for back-end and npm run build for front-end on every push and pull_request.
 - Continuous Deployment (GitHub Actions): .github/workflows/cd.yml runs after CI succeeds on master, syncing code to the DigitalOcean Droplet via rsync over SSH, rebuilding front-end/dist, and restarting the Express server under pm2.
 
+## Deployment
+
+The live app runs on a DigitalOcean Droplet at **http://143.244.151.39**.
+
+- **Front-end:** the React/Vite app is built (`npm run build` in `front-end/`) and served by Nginx.
+- **Back-end:** the Express server (`node server.js` in `back-end/`) runs on port 3000. Nginx forwards `/api/` and `/uploads/` requests to it.
+- **Database:** MongoDB Atlas.
+- **Docker:** `front-end/Dockerfile`, `back-end/Dockerfile`, and `docker-compose.yml` can run both parts in containers with `docker compose up -d --build` (front-end on port 8080, back-end on port 3000).
+
+### Environment variables
+
+The back-end needs a `back-end/.env` file, which is not in version control. It is shared with the course admins through the team messenger channel.
+
+| Variable | Purpose |
+|---|---|
+| `MONGODB_URI` | MongoDB Atlas connection string |
+| `JWT_SECRET` | Secret used to sign login tokens |
+| `PORT` | Back-end port (defaults to `3000`) |
+| `FRONT_END_URL` | Public front-end URL, used in password reset links |
+
 ## Project Documentation & Links
 
 - **App Map & User Flows:** Refer to [UX-DESIGN.md](./UX-DESIGN.md) for a comprehensive breakdown of application pages, including the Household Dashboard, Asset List, and Protocols pages.
