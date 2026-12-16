@@ -303,7 +303,7 @@ app.get("/api/households/:householdId/members", requireAuth, async (req, res, ne
     }
     const users = await User.find({ householdIds: householdId }).lean();
     return res.json(
-      users.map((u) => ({ id: u.memberId, first_name: u.firstName, last_name: u.lastName }))
+      users.map((u) => ({ id: u.memberId, first_name: u.firstName, last_name: u.lastName, email: u.email, venmo_handle: u.venmoHandle, zelle_handle: u.zelleHandle,}))
     );
   } catch (error) {
     return next(error);

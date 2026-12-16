@@ -88,10 +88,6 @@ const ManageMembersPage = () => {
   }, []);
 
   const [household, setHousehold] = useState(null);
-  //   members.forEach(member => {
-  //         console.log(`first name: ${member.first_name}`)
-  //     })
-  // console.log(`members.first_name: ${members.map(member => member.first_name)}`);
 
   const isOwner =
   ownerId === null ||
