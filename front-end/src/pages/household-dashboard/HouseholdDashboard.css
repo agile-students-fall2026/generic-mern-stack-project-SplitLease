@@ -293,7 +293,7 @@ body,
 .inviteCodeChip {
   display: flex;
   align-items: center;
-  padding: 0 14px;
+  padding: 0 10px;
   font-size: 18px;
   font-weight: 700;
   letter-spacing: 3px;
@@ -306,14 +306,15 @@ body,
 
 .inviteCopyButton {
   border-radius: 0 8px 8px 0;
+  min-width: 80px;
+  padding: 10px 12px;
 }
 
 .householdInfoRow {
   display: flex;
-  justify-content: space-between;
+  flex-direction: row;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
 }
 
 .householdInfoRow .primaryButton {

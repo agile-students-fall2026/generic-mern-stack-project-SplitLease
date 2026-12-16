@@ -16,7 +16,9 @@ const ManageMembersPage = () => {
   const [memberSelected, setMemberSelected] = useState(null);
   const [removingId, setRemovingId] = useState(null);
   const [removeMessage, setRemoveMessage] = useState(null);
+  const [ownerId, setOwnerId] = useState(undefined);
   const currentUser = getCurrentUser();
+  const householdId = currentUser?.householdId;
 
   // removes the roommate on the back-end, then takes them off the list
   const handleRemove = async (member) => {
@@ -55,23 +57,41 @@ const ManageMembersPage = () => {
   useEffect(() => {
     const fetchMembers = async () => {
       try {
-        const response = await axios.get("/api/members");
-        if (Array.isArray(response.data)) {
-          setMembers(response.data);
-        } else {
-          console.error("Members response was not a list:", response.data);
-        }
+        const response = await axios.get(`/api/households/${getCurrentUser()?.householdId}/members`);
+        setMembers(response.data);
+        // if (Array.isArray(response.data)) {
+        //   setMembers(response.data);
+        // } else {
+        //   console.error("Members response was not a list:", response.data);
+        // }
       } catch (e) {
-        console.log("Could not fetch the members");
-        console.error(e);
+        console.error("Could not fetch the members", e);
+        // console.error(e);
       }
     };
     fetchMembers();
+  }, [householdId]);
+
+  useEffect(() => {
+  const fetchOwner = async () => {
+    try {
+      const response = await axios.get(
+        `/api/households/${currentUser?.householdId}`,
+      );
+      setOwnerId(response.data.owner_id ?? null);
+      
+    } catch (e) {
+      console.error("Could not fetch the household owner", e);
+    }
+  };
+  fetchOwner();
   }, []);
-  //   members.forEach(member => {
-  //         console.log(`first name: ${member.first_name}`)
-  //     })
-  // console.log(`members.first_name: ${members.map(member => member.first_name)}`);
+
+  const [household, setHousehold] = useState(null);
+
+  const isOwner =
+  ownerId === null ||
+  (ownerId !== undefined && Number(ownerId) === Number(currentUser?.id));
 
   return (
     <div className="mainContainer">
@@ -101,7 +121,7 @@ const ManageMembersPage = () => {
               last_name={member.last_name}
               onView={() => setMemberSelected(member)}
               onRemove={
-                currentUser && currentUser.id !== member.id
+                currentUser && isOwner && currentUser.id !== member.id
                   ? () => handleRemove(member)
                   : undefined
               }

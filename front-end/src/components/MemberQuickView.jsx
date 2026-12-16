@@ -10,7 +10,8 @@ const MemberQuickView = ( { member } ) => {
             <div className='quickViewInfo'>
                 <p className="memberInfoEmail"> Name: {member.first_name} {member.last_name}</p>
                 <div className="paymentInfo">
-                    <p className="routingNum"> Bank Routing Number: {member.routing_num}</p>
+                    <p className="routingNum"> Venmo: {member.venmo_handle ? `@${member.venmo_handle}` : "Not provided"}</p>
+                    <p className="routingNum"> Zelle: {member.zelle_handle || "Not provided"}</p>
                 </div>
                
             </div>

@@ -1,6 +1,8 @@
 .createHouseholdContainer {
   background-color: #c9cad9;
-  width: 560px;
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
   aspect-ratio: 1/1;
   /* align-items: center; */
   margin: auto;

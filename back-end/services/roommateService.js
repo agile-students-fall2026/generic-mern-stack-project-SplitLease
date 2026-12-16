@@ -3,6 +3,8 @@ const User = require("../models/User");
 // used when no balance check is passed in, so every roommate counts as settled
 const loadNoBalances = async () => ({});
 
+const loadNoOwner = async () => null;
+
 const toId = (value) => {
   const id = Number(value);
   return Number.isInteger(id) ? id : null;
@@ -13,7 +15,7 @@ const toId = (value) => {
 // Returns { removed } on success, or { status, error } when the removal is not allowed.
 const removeRoommate = async (
   { householdId, memberId, requesterId } = {},
-  { UserModel = User, loadBalances = loadNoBalances } = {},
+    { UserModel = User, loadBalances = loadNoBalances, loadOwnerId = loadNoOwner } = {},
 ) => {
   const houseId = toId(householdId);
   const roommateId = toId(memberId);
@@ -40,6 +42,14 @@ const removeRoommate = async (
     return {
       status: 403,
       error: "Only members of this household can remove roommates",
+    };
+  }
+  const ownerId = await loadOwnerId(houseId);
+
+  if (ownerId !== null && ownerId !== undefined && Number(ownerId) !== removerId) {
+    return {
+      status: 403,
+      error: "Only the household owner can remove roommates",
     };
   }
 
