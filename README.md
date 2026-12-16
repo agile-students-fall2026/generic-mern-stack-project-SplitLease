@@ -39,9 +39,37 @@ Contributions are welcome! Please review our contributing guidelines before subm
 
 - [How to Contribute (CONTRIBUTING.md)](./CONTRIBUTING.md)
 
-## Building and Testing
+## Live Deployment
 
-SplitLease can be accessed [here!](http://143.244.151.39)
+- **Live App:** http://143.244.151.39
+- **Demo Login:** 'demo@splitlease.com' / 'password123'
+
+### Local Development
+
+1. **Back end (`back-end/`):**
+   - Create `back-end/.env` with `MONGODB_URI`, `JWT_SECRET`, `PORT=3000`, and `FRONT_END_URL=http://localhost:5173`.
+   - Run `npm install`, `npm test` (Mocha/Chai unit & route tests), and `npm start`.
+2. **Front end (`front-end/`):**
+   - Run `npm install`, `npm run dev` (dev server) or `npm run build` (production bundle in `front-end/dist`).
+
+### Running with Docker & Docker Compose
+
+- Dockerfiles are provided in `back-end/Dockerfile` and `front-end Dockerfile` (multi-stage build serving `dist/` via Nginx and proxying `/api` to the back end).
+- Docker Hub images:
+  - `adammekrami/splitlease-backend:latest`
+  - `adammekrami/splitlease-frontend:latest`
+- With `back-end/.env` present locally, run the full stack via:
+  ```bash docker compose up --build
+
+  ```
+
+Then open http://localhost:8080.
+
+### Extra Credit (Sprint 4)
+
+- Containerization (Docker & Docker Compose): Added back-end Dockerfile, front-end/Dockerfile (Nginx + Vite build), .dockerignore files, docker-compose.yml, and published images to Docker Hub (adammekrami/splitlease-backend and adammekrami/splitlease-frontend).
+- Continuous Integration (GitHub Actions): .github/workflows/ci.yml runs npm test (Mocha/Chai) for back-end and npm run build for front-end on every push and pull_request.
+- Continuous Deployment (GitHub Actions): .github/workflows/cd.yml runs after CI succeeds on master, syncing code to the DigitalOcean Droplet via rsync over SSH, rebuilding front-end/dist, and restarting the Express server under pm2.
 
 ## Project Documentation & Links
 
@@ -49,8 +77,3 @@ SplitLease can be accessed [here!](http://143.244.151.39)
 - **Static Wireframes:** Refer to [SplitLease WireFrame](<./SplitLease%20Wireframe%20(1).png>) for visual UI layouts.
 - **Interactive Prototype:** View our mobile design on [Figma](https://www.figma.com/design/VO1pP1VP3VoojZfSfaGHOi/SplitLease-Wireframe?node-id=0-1&t=Sj07zKpfjAVpqvRv-1).
 - **Project Repository:** [SplitLease GitHub Repo](https://github.com/agile-students-fall2026/generic-mern-stack-project-SplitLease/tree/master)
-
-## Login Details
-
-Username: demo@splitlease.com
-Password: password123
