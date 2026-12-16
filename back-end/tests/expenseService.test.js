@@ -321,6 +321,8 @@ describe("expenseService", () => {
 
     const UserModel = makeUserModel(members);
 
+    const PaymentModel = { create: sinon.stub().resolves({}) };
+
     const result = await settleExpense(
       1,
       "507f1f77bcf86cd799439011",
@@ -328,6 +330,7 @@ describe("expenseService", () => {
       {
         ExpenseModel,
         UserModel,
+        PaymentModel,
       },
     );
 
@@ -343,6 +346,13 @@ describe("expenseService", () => {
     ).to.equal(true);
 
     expect(result.expense.paidByMemberIds).to.deep.equal([1, 2]);
+
+    expect(PaymentModel.create.calledOnceWith({
+      householdId: 1,
+      fromMemberId: 2,
+      toMemberId: 1,
+      amount: 23.33,
+    })).to.equal(true);
   });
 
   it("creates exact custom percentage splits for selected roommates", async () => {

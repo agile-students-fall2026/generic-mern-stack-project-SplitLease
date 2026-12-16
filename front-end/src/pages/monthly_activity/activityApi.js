@@ -33,6 +33,8 @@ export const getMonthlyActivity = async () => {
       name: entry.name,
       amount: entry.amount,
       paidBy: entry.paid_by,
+      paidTo: entry.paid_to,
+      splits: entry.splits ?? [],
     }
   })
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import Header from "../../components/Header";
 import { getCurrentUser } from "../login/authApi";
-import { getDebts, settlePayment } from "./settleApi";
+import { getDebts, getMembers, settlePayment } from "./settleApi";
 import "./SettlePayments.css";
 
 const formatMoney = (amount) => `$${Math.abs(amount).toFixed(2)}`;
@@ -11,6 +11,7 @@ const SettlePayments = () => {
   const householdId = currentUser?.householdId;
 
   const [debts, setDebts] = useState([]);
+  const [members, setMembers] = useState([]);
   const [toMemberId, setToMemberId] = useState("");
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState(null);
@@ -22,8 +23,12 @@ const SettlePayments = () => {
 
     const loadDebts = async () => {
       try {
-        const data = await getDebts(householdId);
-        setDebts(data.debts);
+        const [debtData, memberData] = await Promise.all([
+          getDebts(householdId),
+          getMembers(householdId),
+        ]);
+        setDebts(debtData.debts);
+        setMembers(memberData);
       } catch {
         setMessage({
           type: "error",
@@ -36,10 +41,24 @@ const SettlePayments = () => {
   }, [householdId]);
 
   const currentMemberId = Number(currentUser?.id);
+  const roommates = members.filter(
+    (member) => Number(member.id) !== currentMemberId,
+  );
 
   const outgoingDebts = debts.filter(
     (debt) => debt.fromMemberId === currentMemberId,
   );
+
+  const payableRoommates = [
+    ...roommates,
+    ...outgoingDebts
+      .filter((debt) => !roommates.some((r) => Number(r.id) === debt.toMemberId))
+      .map((debt) => ({
+        id: debt.toMemberId,
+        first_name: debt.toName,
+        last_name: "(moved out)",
+      })),
+  ];
 
   const incomingDebts = debts.filter(
     (debt) => debt.toMemberId === currentMemberId,
@@ -180,16 +199,23 @@ const SettlePayments = () => {
           className="textField"
           value={toMemberId}
           onChange={(event) => setToMemberId(event.target.value)}
-          disabled={outgoingDebts.length === 0}
+          disabled={payableRoommates.length === 0}
           required
         >
           <option value="">Choose who to pay</option>
 
-          {outgoingDebts.map((debt) => (
-            <option key={debt.toMemberId} value={debt.toMemberId}>
-              {debt.toName} — {formatMoney(debt.amount)}
-            </option>
-          ))}
+          {payableRoommates.map((roommate) => {
+            const debt = outgoingDebts.find(
+              (d) => d.toMemberId === Number(roommate.id),
+            );
+
+            return (
+              <option key={roommate.id} value={roommate.id}>
+                {roommate.first_name} {roommate.last_name}
+                {debt ? ` — you owe ${formatMoney(debt.amount)}` : ""}
+              </option>
+            );
+          })}
         </select>
 
         <label htmlFor="settleAmount" className="settleLabel">
