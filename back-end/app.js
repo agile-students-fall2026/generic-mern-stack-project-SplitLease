@@ -331,6 +331,8 @@ app.get("/api/households/:householdId", requireAuth, async (req, res, next) => {
       name: household.name,
       address: household.address,
       invite_code: household.inviteCode,
+      owner_id: household.owner_id ?? null,
+
     });
   } catch (error) {
     return next(error);
@@ -366,6 +368,10 @@ app.delete(
             return Object.fromEntries(
               result.balances.map(({ memberId, owes }) => [memberId, owes]),
             );
+          },
+          loadOwnerId: async (householdId) => {
+            const household = await householdService.findHouseholdById(householdId);
+            return household ? household.owner_id : null;
           },
         },
       );

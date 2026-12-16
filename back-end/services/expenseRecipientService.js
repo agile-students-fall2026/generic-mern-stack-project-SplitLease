@@ -3,9 +3,12 @@ const User = require("../models/User");
 const toCents = (amount) => Math.round(Number(amount) * 100);
 
 const buildEqualSplits = (amount, memberIds) => {
+  
   const totalCents = toCents(amount);
   const baseShare = Math.floor(totalCents / memberIds.length);
   const remainder = totalCents % memberIds.length;
+
+
 
   return [...memberIds]
     .sort((first, second) => first - second)

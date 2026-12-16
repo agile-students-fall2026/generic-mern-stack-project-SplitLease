@@ -205,14 +205,15 @@ describe("GET /api/households/:householdId", () => {
   it("should return the household's name and invite code to a member", async () => {
     sinon.stub(User, "exists").resolves({ _id: "u1" })
     sinon.stub(householdService, "findHouseholdById").resolves({
-      householdId: 101, name: "Forster DB", address: "510 Testing Drive", inviteCode: "648811",
+      householdId: 101, name: "Forster DB", address: "510 Testing Drive", inviteCode: "648811", owner_id: 5,
+      
     })
 
     const res = await chai.request(server).get("/api/households/101").set(authHeaderFor(4))
 
     expect(res).to.have.status(200)
     expect(res.body).to.deep.equal({
-      household_id: 101, name: "Forster DB", address: "510 Testing Drive", invite_code: "648811",
+      household_id: 101, name: "Forster DB", address: "510 Testing Drive", invite_code: "648811", owner_id: 5,
     })
   })
 

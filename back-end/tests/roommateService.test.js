@@ -158,3 +158,37 @@ describe("roommateService.removeRoommate", () => {
     expect(message).to.equal("Atlas is down")
   })
 })
+  it("lets the owner remove a roommate", async () => {
+    const UserModel = makeUserModel()
+
+    const result = await removeRoommate(
+      { householdId: 1, memberId: 2, requesterId: 1 },
+      { UserModel, loadBalances: settled, loadOwnerId: async () => 1 },
+    )
+
+    expect(result.removed.id).to.equal(2)
+  })
+
+  it("returns 403 and changes nothing when a non-owner tries to remove someone", async () => {
+    const UserModel = makeUserModel()
+
+    const result = await removeRoommate(
+      { householdId: 1, memberId: 1, requesterId: 2 },
+      { UserModel, loadBalances: settled, loadOwnerId: async () => 1 },
+    )
+
+    expect(result.status).to.equal(403)
+    expect(result.error).to.equal("Only the household owner can remove roommates")
+    expect(UserModel.updates).to.deep.equal([])
+  })
+
+  it("lets any member remove a roommate when the household has no owner", async () => {
+    const UserModel = makeUserModel()
+
+    const result = await removeRoommate(
+      { householdId: 1, memberId: 1, requesterId: 2 },
+      { UserModel, loadBalances: settled, loadOwnerId: async () => null },
+    )
+
+    expect(result.removed.id).to.equal(1)
+  })
