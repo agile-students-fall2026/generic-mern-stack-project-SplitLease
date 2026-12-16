@@ -12,6 +12,8 @@ const editAssetRouter = require("./services/edit_asset");
 const authService = require("./services/authService");
 const { registerValidators, loginValidators } = require("./validators/authValidators");
 const passwordResetService = require("./services/passwordResetService");
+const profileService = require("./services/profileService");
+const { updateProfileValidators } = require("./validators/profileValidators");
 const {
   forgotPasswordValidators,
   resetPasswordValidators,
@@ -176,6 +178,21 @@ app.get("/api/me", requireAuth, async (req, res, next) => {
   }
 });
 
+// Saves changes from the profile page (name and preferred payment) for the logged-in user.
+app.patch("/api/me", requireAuth, updateProfileValidators, async (req, res, next) => {
+  try {
+    const user = await profileService.updateProfile(req.user.id, req.body);
+
+    if (!user) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    return res.json({ user });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.get("/api/me/balance", requireAuth, async (req, res, next) => {
   try {
     const result = await overallBalanceService.loadOverallBalance(req.user.id);
@@ -286,7 +303,7 @@ app.get("/api/households/:householdId/members", requireAuth, async (req, res, ne
     }
     const users = await User.find({ householdIds: householdId }).lean();
     return res.json(
-      users.map((u) => ({ id: u.memberId, first_name: u.firstName, last_name: u.lastName }))
+      users.map((u) => ({ id: u.memberId, first_name: u.firstName, last_name: u.lastName, email: u.email, venmo_handle: u.venmoHandle, zelle_handle: u.zelleHandle,}))
     );
   } catch (error) {
     return next(error);
@@ -314,6 +331,8 @@ app.get("/api/households/:householdId", requireAuth, async (req, res, next) => {
       name: household.name,
       address: household.address,
       invite_code: household.inviteCode,
+      owner_id: household.owner_id ?? null,
+
     });
   } catch (error) {
     return next(error);
@@ -349,6 +368,10 @@ app.delete(
             return Object.fromEntries(
               result.balances.map(({ memberId, owes }) => [memberId, owes]),
             );
+          },
+          loadOwnerId: async (householdId) => {
+            const household = await householdService.findHouseholdById(householdId);
+            return household ? household.owner_id : null;
           },
         },
       );
@@ -454,9 +477,21 @@ app.post(
         });
       }
 
-      if (amount > payer.owes) {
+      const matchingDebt = buildDebts(result.balances).find(
+        (debt) =>
+          debt.fromMemberId === fromMemberId &&
+          debt.toMemberId === toMemberId,
+      );
+
+      if (!matchingDebt) {
         return res.status(400).json({
-          error: `${payer.name} only owes $${payer.owes.toFixed(2)}`,
+          error: `${payer.name} does not currently owe ${payee.name}`,
+        });
+      }
+
+      if (amount > matchingDebt.amount) {
+        return res.status(400).json({
+          error: `${payer.name} only owes ${payee.name} $${matchingDebt.amount.toFixed(2)}`,
         });
       }
 

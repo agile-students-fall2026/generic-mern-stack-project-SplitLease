@@ -18,17 +18,17 @@ const ManageMemberRow = (
     };
 
     return(
-        <div className='rowContainer'>
+        <div className='listRow memberRow'>
             <p className='memberNm'> {first_name} {last_name} </p>
             <div className='rowButtons'>
                 {confirming ? (
                     <>
                         <button className='confirmRemoveButton' onClick={handleConfirm}> Confirm </button>
-                        <button className='viewButton' onClick={() => setConfirming(false)}> Cancel </button>
+                        <button className='primaryButton rowButton' onClick={() => setConfirming(false)}> Cancel </button>
                     </>
                 ) : (
                     <>
-                        <button className='viewButton' onClick={onView}> View </button>
+                        <button className='primaryButton rowButton' onClick={onView}> View </button>
                         {onRemove && (
                             <button className='removeButton' onClick={() => setConfirming(true)} disabled={removing}>
                                 {removing ? 'Removing...' : 'Remove'}

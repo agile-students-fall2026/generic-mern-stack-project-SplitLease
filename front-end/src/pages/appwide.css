@@ -68,6 +68,7 @@
 }
 .listRow {
   width: 100%;
+  display:flex;
   min-height: 50px;
   padding: 5px 12px;
   flex-shrink: 0;
@@ -78,6 +79,7 @@
   font-size: 16px;
   color: var(--slate);
   text-align: left;
+  align-items: center;
 }
 
 button.listRow {

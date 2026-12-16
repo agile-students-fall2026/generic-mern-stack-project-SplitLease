@@ -49,16 +49,27 @@ const MonthlyActivity = () => {
     .filter(a => a.year === year && a.month === month)
     .sort((a, b) => a.day - b.day)
   const shownEntries = filter === 'all' ? monthEntries : monthEntries.filter(a => a.type === filter)
+  const countOf = key => (key === 'all' ? monthEntries.length : monthEntries.filter(a => a.type === key).length)
 
   // payments settle balances between roommates, so only bills, expenses and purchases are split
   const sharedCosts = monthEntries.filter(a => a.type !== 'payment')
   const totalShared = sharedCosts.reduce((sum, a) => sum + a.amount, 0)
-  const sharePerMember = members.length ? totalShared / members.length : 0
+  const shareOf = (entry, memberId) => {
+    if (entry.splits && entry.splits.length > 0) {
+      const split = entry.splits.find(s => s.memberId === memberId)
+      return split ? split.amount : 0
+    }
+    return members.length ? entry.amount / members.length : 0
+  }
+  const payments = monthEntries.filter(a => a.type === 'payment')
+
   const memberSummaries = members.map(m => {
     const paid = sharedCosts.filter(a => a.paidBy === m.id).reduce((sum, a) => sum + a.amount, 0)
-    return { ...m, paid, due: sharePerMember - paid }
+    const share = sharedCosts.reduce((sum, a) => sum + shareOf(a, m.id), 0)
+    const sent = payments.filter(p => p.paidBy === m.id).reduce((sum, p) => sum + p.amount, 0)
+    const received = payments.filter(p => p.paidTo === m.id).reduce((sum, p) => sum + p.amount, 0)
+    return { ...m, paid, due: share - paid - sent + received }
   })
-
   const activityMemberName = id => (members.find(m => m.id === id) || {}).name
 
   if (loading) {
@@ -107,24 +118,28 @@ const MonthlyActivity = () => {
       <section className="activityCard">
         <h1 className="summaryTitle">{FULL_MONTHS[month]} Summary</h1>
         <p className="summaryTotal">
-          {formatMoney(totalShared)} in shared costs · {formatMoney(sharePerMember)} per person
+          {formatMoney(totalShared)} in shared costs
         </p>
 
-        <div className="filterRow">
+        <div className="filterRow" role="group" aria-label="Filter activity by type">
           {FILTERS.map(f => (
             <button
               key={f.key}
               type="button"
               className={filter === f.key ? 'filterChip filterSelected' : 'filterChip'}
+              aria-pressed={filter === f.key}
               onClick={() => setFilter(f.key)}
             >
               {f.label}
+              <span className="filterCount">{countOf(f.key)}</span>
             </button>
           ))}
         </div>
 
         {shownEntries.length === 0 ? (
-          <p className="activityEmpty">No activity for {FULL_MONTHS[month]}.</p>
+          <p className="activityEmpty">
+            No {filter === 'all' ? 'activity' : FILTERS.find(f => f.key === filter).label.toLowerCase()} for {FULL_MONTHS[month]}.
+          </p>
         ) : (
           <ul className="entryList">
             {shownEntries.map(a => (

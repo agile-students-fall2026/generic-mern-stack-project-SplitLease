@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import SplitLeaseLogo from "../../assets/splitlease-blank-background-logo.png"
 import { getCurrentUser } from "../login/authApi"
 import {
   createHouseholdExpense,
@@ -16,8 +15,12 @@ const EMPTY_FORM = {
   expenseType: "one-time",
   recipientMode: "all",
   recipientMemberIds: [],
+  splitMode: "even",
+  recipientPercentages: {},
 };
 import Header from '../../components/Header';
+
+const PERCENTAGE_PATTERN = /^(?:0|[1-9]\d?|100)(?:\.\d{1,2})?$/;
 
 const ExpenseList = () => {
   const navigate = useNavigate()
@@ -34,10 +37,32 @@ const ExpenseList = () => {
   const [loading, setLoading] = useState(Boolean(householdId))
   const [creating, setCreating] = useState(false)
   const [settlingExpenseId, setSettlingExpenseId] = useState(null)
+  const [memberSearch, setMemberSearch] = useState("")
+  const [expenseSearch, setExpenseSearch] = useState("")
+  const [expenseTypeFilter, setExpenseTypeFilter] = useState("all")
 
   const selectedExpense = expenses.find(
     (expense) => expense.id === selectedExpenseId,
   )
+
+  const selectedRecipients =
+    formData.recipientMode === "all"
+      ? members
+      : members.filter((member) =>
+          formData.recipientMemberIds.includes(member.id),
+        );
+
+  const percentageTotal = selectedRecipients.reduce(
+    (total, member) =>
+      total + Number(formData.recipientPercentages[member.id] || 0),
+    0,
+  );
+
+  const filteredMembers = members.filter((member) => {
+    const fullName = `${member.firstName} ${member.lastName}`.toLowerCase()
+
+    return fullName.includes(memberSearch.trim().toLowerCase())
+  })
 
   const expenseTypeLabel = {
     "one-time": "One-time expense",
@@ -67,6 +92,19 @@ const ExpenseList = () => {
       .filter((member) => liableIds.includes(Number(member.id)))
       .map((member) => `${member.firstName} ${member.lastName}`);
   };
+
+  const filteredExpenses = expenses.filter((expense) => {
+    const searchTerm = expenseSearch.trim().toLowerCase()
+    const matchesSearch =
+      !searchTerm ||
+      expense.name.toLowerCase().includes(searchTerm) ||
+      expense.description?.toLowerCase().includes(searchTerm)
+
+    const matchesType =
+      expenseTypeFilter === "all" || expense.kind === expenseTypeFilter
+
+    return matchesSearch && matchesType
+  })
 
   const unpaidExpenses = expenses.filter(
     (expense) =>
@@ -111,6 +149,35 @@ const ExpenseList = () => {
     }))
   }
 
+  const validateCustomSplit = () => {
+    if (formData.splitMode !== "custom") {
+      return null;
+    }
+
+    if (selectedRecipients.length === 0) {
+      return "Choose at least one roommate";
+    }
+
+    const hasInvalidPercentage = selectedRecipients.some((member) => {
+      const percentage = formData.recipientPercentages[member.id];
+
+      return (
+        !PERCENTAGE_PATTERN.test(String(percentage)) ||
+        Number(percentage) <= 0
+      );
+    });
+
+    if (hasInvalidPercentage) {
+      return "Each selected roommate needs a percentage between 0.01 and 100.";
+    }
+
+    if (Math.round(percentageTotal * 100) !== 10000) {
+      return "Custom percentages must total exactly 100%.";
+    }
+
+    return null;
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault()
 
@@ -124,15 +191,35 @@ const ExpenseList = () => {
       return;
     }
 
+    const customSplitError = validateCustomSplit();
+
+    if (customSplitError) {
+      setFormErrors({
+        recipientPercentages: customSplitError,
+      });
+      return;
+    }
+
     setCreating(true)
     setFormErrors({})
     setPageError("")
 
     try {
+      const expenseForm = {
+        ...formData,
+        recipientPercentages:
+          formData.splitMode === "custom"
+            ? selectedRecipients.map((member) => ({
+                memberId: member.id,
+                percentage: formData.recipientPercentages[member.id],
+              }))
+            : undefined,
+      };
+
       const result = await createHouseholdExpense(
         householdId,
-        formData,
-      )
+        expenseForm,
+      );
 
       if (result.errors) {
         setFormErrors(result.errors)
@@ -150,6 +237,7 @@ const ExpenseList = () => {
       setMembers(data.members ?? []);
       setSelectedExpenseId(result.expense?.id ?? null);
       setFormData(EMPTY_FORM);
+      setMemberSearch("");
     } catch {
       setPageError("Could not create the one-time expense. Please try again.")
     } finally {
@@ -185,11 +273,32 @@ const ExpenseList = () => {
   }
 
   const handleRecipientChange = (memberId) => {
+    setFormData((currentForm) => {
+      const isSelected = currentForm.recipientMemberIds.includes(memberId);
+
+      return {
+        ...currentForm,
+        recipientMemberIds: isSelected
+          ? currentForm.recipientMemberIds.filter((id) => id !== memberId)
+          : [...currentForm.recipientMemberIds, memberId],
+        recipientPercentages: isSelected
+          ? Object.fromEntries(
+              Object.entries(currentForm.recipientPercentages).filter(
+                ([id]) => Number(id) !== memberId,
+              ),
+            )
+          : currentForm.recipientPercentages,
+      };
+    });
+  };
+
+  const handlePercentageChange = (memberId, value) => {
     setFormData((currentForm) => ({
       ...currentForm,
-      recipientMemberIds: currentForm.recipientMemberIds.includes(memberId)
-        ? currentForm.recipientMemberIds.filter((id) => id !== memberId)
-        : [...currentForm.recipientMemberIds, memberId],
+      recipientPercentages: {
+        ...currentForm.recipientPercentages,
+        [memberId]: value,
+      },
     }));
   };
 
@@ -202,23 +311,58 @@ const ExpenseList = () => {
       <div className="sectionContainer">
         <h2 className="sectionTitle">Expenses</h2>
 
+        <div className="expenseListControls">
+          <div>
+            <label className="expenseLabel" htmlFor="expenseSearch">
+              Search expenses
+            </label>
+            <input
+              className="textField"
+              id="expenseSearch"
+              type="search"
+              value={expenseSearch}
+              onChange={(event) => setExpenseSearch(event.target.value)}
+              placeholder="Search by name or description"
+            />
+          </div>
+
+          <div>
+            <label className="expenseLabel" htmlFor="expenseTypeFilter">
+              Filter by type
+            </label>
+            <select
+              className="textField"
+              id="expenseTypeFilter"
+              value={expenseTypeFilter}
+              onChange={(event) => setExpenseTypeFilter(event.target.value)}
+            >
+              <option value="all">All expenses</option>
+              <option value="one-time">One-time expenses</option>
+              <option value="recurring">Recurring expenses</option>
+              <option value="other">Other expenses</option>
+            </select>
+          </div>
+        </div>
+
         {loading ? (
           <p>Loading expenses...</p>
         ) : expenses.length === 0 ? (
           <p>There are currently no expenses available.</p>
+        ) : filteredExpenses.length === 0 ? (
+          <p>No expenses match your search and filter.</p>
         ) : (
           <div className="expenseRows">
-          {expenses.map((expense) => (
-            <div key={expense.id} className="expense-item">
-              <button
-                type="button"
-                className="listRow"
-                onClick={() => setSelectedExpenseId(expense.id)}
-              >
-                {expense.name}
-              </button>
-            </div>
-          ))}
+            {filteredExpenses.map((expense) => (
+              <div key={expense.id} className="expense-item">
+                <button
+                  type="button"
+                  className="listRow"
+                  onClick={() => setSelectedExpenseId(expense.id)}
+                >
+                  {expense.name}
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -236,26 +380,26 @@ const ExpenseList = () => {
           <p>You have no expenses to settle.</p>
         ) : (
           <div className="expenseRows">
-          {unpaidExpenses.map((expense) => (
-            <div key={expense.id} className="listRow expenseSettleRow">
-              <button
-                type="button"
-                className="expenseRowName"
-                onClick={() => setSelectedExpenseId(expense.id)}
-              >
-                {expense.name}
-              </button>
+            {unpaidExpenses.map((expense) => (
+              <div key={expense.id} className="listRow expenseSettleRow">
+                <button
+                  type="button"
+                  className="expenseRowName"
+                  onClick={() => setSelectedExpenseId(expense.id)}
+                >
+                  {expense.name}
+                </button>
 
-              <button
-                type="button"
-                className="primaryButton expenseSettleButton"
-                disabled={settlingExpenseId === expense.id}
-                onClick={() => handleSettle(expense.id)}
-              >
-                {settlingExpenseId === expense.id ? "Settling..." : "Settle"}
-              </button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  className="primaryButton expenseSettleButton"
+                  disabled={settlingExpenseId === expense.id}
+                  onClick={() => handleSettle(expense.id)}
+                >
+                  {settlingExpenseId === expense.id ? "Settling..." : "Settle"}
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -413,23 +557,117 @@ const ExpenseList = () => {
               Specific roommates
             </label>
 
+            <fieldset className="expenseChoiceGroup splitModeGroup">
+              <legend className="expenseLabel">How should the expense be split?</legend>
+
+              <label className="expenseChoice">
+                <input
+                  type="radio"
+                  name="splitMode"
+                  value="even"
+                  checked={formData.splitMode === "even"}
+                  onChange={handleInputChange}
+                />
+                Even split
+              </label>
+
+              <label className="expenseChoice">
+                <input
+                  type="radio"
+                  name="splitMode"
+                  value="custom"
+                  checked={formData.splitMode === "custom"}
+                  onChange={handleInputChange}
+                />
+                Custom percentage
+              </label>
+            </fieldset>
+
             {formData.recipientMode === "specific" && (
-              <div className="recipientCheckboxes">
-                {members.map((member) => (
-                  <label className="recipientCheckbox" key={member.id}>
-                    <input
-                      type="checkbox"
-                      checked={formData.recipientMemberIds.includes(member.id)}
-                      onChange={() => handleRecipientChange(member.id)}
-                    />
-                    {member.firstName} {member.lastName}
+              <div className="recipientSelector">
+                <label className="expenseLabel" htmlFor="memberSearch">
+                  Search roommates
+                </label>
+
+                <input
+                  className="textField recipientSearch"
+                  id="memberSearch"
+                  type="search"
+                  value={memberSearch}
+                  onChange={(event) => setMemberSearch(event.target.value)}
+                  placeholder="Search by name"
+                />
+
+                {filteredMembers.length === 0 ? (
+                  <p className="recipientSearchEmpty" role="status">
+                    No roommates match your search.
+                  </p>
+                ) : (
+                  <div className="recipientCheckboxes">
+                    {filteredMembers.map((member) => (
+                      <label className="recipientCheckbox" key={member.id}>
+                        <input
+                          type="checkbox"
+                          checked={formData.recipientMemberIds.includes(member.id)}
+                          onChange={() => handleRecipientChange(member.id)}
+                        />
+                        {member.firstName} {member.lastName}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {formData.splitMode === "custom" && (
+              <div className="customSplitSection">
+                <p className="customSplitHint">
+                  Assign a percentage to every roommate responsible for this expense.
+                </p>
+
+                {selectedRecipients.map((member) => (
+                  <label className="customSplitRow" key={member.id}>
+                    <span>
+                      {member.firstName} {member.lastName}
+                    </span>
+
+                    <span className="customSplitInput">
+                      <input
+                        type="number"
+                        min="0.01"
+                        max="100"
+                        step="0.01"
+                        inputMode="decimal"
+                        value={formData.recipientPercentages[member.id] || ""}
+                        onChange={(event) =>
+                          handlePercentageChange(member.id, event.target.value)
+                        }
+                        aria-label={`${member.firstName} ${member.lastName} percentage`}
+                      />
+                      <span>%</span>
+                    </span>
                   </label>
                 ))}
+
+                <p
+                  className={
+                    Math.round(percentageTotal * 100) === 10000
+                      ? "customSplitTotal customSplitTotalValid"
+                      : "customSplitTotal"
+                  }
+                  aria-live="polite"
+                >
+                  Total assigned: {percentageTotal.toFixed(2)}%
+                </p>
               </div>
             )}
 
             {formErrors.recipientMemberIds && (
               <p className="field-error">{formErrors.recipientMemberIds}</p>
+            )}
+
+            {formErrors.recipientPercentages && (
+              <p className="field-error">{formErrors.recipientPercentages}</p>
             )}
           </fieldset>
 

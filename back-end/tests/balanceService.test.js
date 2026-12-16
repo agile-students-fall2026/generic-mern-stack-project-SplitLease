@@ -7,9 +7,11 @@ const {
 
 const makeModels = ({ members, expenses = [], payments = [] }) => ({
   UserModel: {
-    find: () => ({
+    find: (filter) => ({
       sort: () => ({
-        lean: async () => members,
+        lean: async () => filter.memberId?.$in
+        ? [{ memberId: 9, firstName: "Old", lastName: "Roommate" }]
+        : members,
       }),
     }),
   },
@@ -164,15 +166,16 @@ describe("balanceService", () => {
     expect(buildDebts(result.balances)).to.deep.equal([]);
   });
 
-    it("rejects a payment whose recipient is outside the household", async () => {
-    const result = await loadHouseholdBalances(1, 1, makeModels({
+  it("keeps a former roommate who still has a balance after leaving", async () => {    const result = await loadHouseholdBalances(1, 1, makeModels({
         members,
         payments: [{ fromMemberId: 2, toMemberId: 99, amount: 5 }],
     }));
 
-    expect(result).to.deep.equal({
-        status: 409,
-        error: "A saved payment cannot be matched to this household's members",
+    expect(result.balances[3]).to.deep.equal({
+        memberId: 99,
+        name: "Former roommate #99",
+        former: true,
+        owes: 5,
     });
     });
 
@@ -190,5 +193,50 @@ describe("balanceService", () => {
         status: 409,
         error: "A saved expense cannot be matched to this household's members",
     });
-});
+  });
+
+  it("uses custom saved splits in balances and debts", async () => {
+    const result = await loadHouseholdBalances(
+      1,
+      1,
+      makeModels({
+        members,
+        expenses: [
+          {
+            householdId: 1,
+            amount: 100,
+            paidByMemberIds: [1],
+            splits: [
+              { memberId: 1, amount: 50 },
+              { memberId: 2, amount: 30 },
+              { memberId: 3, amount: 20 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(result.balances).to.deep.equal([
+      { memberId: 1, name: "Ava Payer", owes: -50 },
+      { memberId: 2, name: "Ben Roommate", owes: 30 },
+      { memberId: 3, name: "Cam Roommate", owes: 20 },
+    ]);
+
+    expect(buildDebts(result.balances)).to.deep.equal([
+      {
+        fromMemberId: 2,
+        fromName: "Ben Roommate",
+        toMemberId: 1,
+        toName: "Ava Payer",
+        amount: 30,
+      },
+      {
+        fromMemberId: 3,
+        fromName: "Cam Roommate",
+        toMemberId: 1,
+        toName: "Ava Payer",
+        amount: 20,
+      },
+    ]);
+  });
 });

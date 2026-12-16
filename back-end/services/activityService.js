@@ -20,6 +20,10 @@ const toActivityDto = (expense) => ({
   type: expense.kind === "recurring" ? "bill" : "expense",
   name: expense.name,
   amount: expense.amount,
+  splits: (expense.splits || []).map((s) => ({
+    memberId: s.memberId,
+    amount: s.amount,
+  })),
 });
 
 const purchaseDate = (asset) => {

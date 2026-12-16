@@ -240,14 +240,20 @@ const HouseholdDashboard = () => {
               <p className="dashboardEmpty">No members match "{memberSearch}".</p>
             ):(
               filteredMembers.map((member, index) => (
-                <button
+                <div
                   key={member.id || index}
-                  type="button"
                   className="listRow"
-                  onClick={() => console.log("Selected:", member.first_name || member)}
                 >
                   {member.first_name || member}
-                </button>
+                </div>
+                // <button
+                //   key={member.id || index}
+                //   type="button"
+                //   className="listRow"
+                //   onClick={() => console.log("Selected:", member.first_name || member)}
+                // >
+                //   {member.first_name || member}
+                // </button>
               ))
             )}
           </div>

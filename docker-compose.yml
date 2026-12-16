@@ -1,0 +1,18 @@
+services:
+  back-end:
+    build: ./back-end
+    image: adammekrami/splitlease-backend:latest
+    ports:
+      - '3000:3000'
+    env_file:
+      - ./back-end/.env
+    restart: unless-stopped
+
+  front-end:
+    build: ./front-end
+    image: adammekrami/splitlease-frontend:latest
+    ports:
+      - '8080:80'
+    depends_on:
+      - back-end
+    restart: unless-stopped

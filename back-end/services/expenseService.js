@@ -1,4 +1,5 @@
 const Expense = require("../models/Expense");
+const Payment = require("../models/Payment");
 const User = require("../models/User");
 const {
   loadHouseholdMembers,
@@ -91,6 +92,21 @@ const listHouseholdExpenses = async (
   };
 };
 
+const toCents = (amount) => Math.round(Number(amount) * 100);
+const shareInCents = (expense, members, memberId) => {
+  if (expense.splits?.length > 0) {
+    const split = expense.splits.find((s) => Number(s.memberId) === memberId);
+    return split ? toCents(split.amount) : 0;
+  }
+
+  const totalCents = toCents(expense.amount);
+  const base = Math.floor(totalCents / members.length);
+  const remainder = totalCents % members.length;
+  const index = members.findIndex((m) => m.memberId === memberId);
+
+  return base + (index < remainder ? 1 : 0);
+};
+
 const settleExpense = async (
   householdId,
   expenseId,
@@ -98,6 +114,7 @@ const settleExpense = async (
   {
     ExpenseModel = Expense,
     UserModel = User,
+    PaymentModel = Payment,
   } = {},
 ) => {
   const expense = await ExpenseModel.findOne({
@@ -106,24 +123,14 @@ const settleExpense = async (
   }).lean();
 
   if (!expense) {
-    return {
-      status: 404,
-      error: "Expense not found in this household",
-    };
+    return { status: 404, error: "Expense not found in this household" };
   }
 
   const members = await loadHouseholdMembers(householdId, UserModel);
   const normalizedMemberId = toNumber(memberId);
 
-  const isHouseholdMember = members.some(
-    (member) => member.memberId === normalizedMemberId,
-  );
-
-  if (!isHouseholdMember) {
-    return {
-      status: 403,
-      error: "You are not a member of this household",
-    };
+  if (!members.some((member) => member.memberId === normalizedMemberId)) {
+    return { status: 403, error: "You are not a member of this household" };
   }
 
   const liableMemberIds =
@@ -132,27 +139,39 @@ const settleExpense = async (
       : members.map((member) => member.memberId);
 
   if (!liableMemberIds.includes(normalizedMemberId)) {
-    return {
-      status: 403,
-      error: "You are not responsible for this expense",
-    };
+    return { status: 403, error: "You are not responsible for this expense" };
+  }
+
+  const payerId = Number(expense.paidByMemberIds?.[0]);
+
+  if (payerId === normalizedMemberId) {
+    return { status: 400, error: "You paid for this expense, so there is nothing to settle" };
   }
 
   const updatedExpense = await ExpenseModel.findOneAndUpdate(
     {
       _id: expenseId,
       householdId: toNumber(householdId),
+      paidByMemberIds: { $ne: normalizedMemberId },
     },
-    {
-      $addToSet: {
-        paidByMemberIds: normalizedMemberId,
-      },
-    },
-    {
-      new: true,
-      runValidators: true,
-    },
+    { $addToSet: { paidByMemberIds: normalizedMemberId } },
+    { new: true, runValidators: true },
   ).lean();
+
+  if (!updatedExpense) {
+    return { status: 400, error: "You already settled this expense" };
+  }
+
+  const cents = shareInCents(expense, members, normalizedMemberId);
+
+  if (cents > 0) {
+    await PaymentModel.create({
+      householdId: toNumber(householdId),
+      fromMemberId: normalizedMemberId,
+      toMemberId: payerId,
+      amount: cents / 100,
+    });
+  }
 
   return { expense: toExpenseDto(updatedExpense) };
 };

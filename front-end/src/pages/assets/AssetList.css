@@ -1,6 +1,8 @@
 .asset-page-container {
   font-family: sans-serif;
-  width: 560px;
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
   margin: auto;
   padding: 20px;
   color: #000000;

@@ -134,11 +134,15 @@ const createMonthlyCharges = async (
   const bills = await RecurringBillModel.find({ active: true });
 
   for (const bill of bills) {
-    await createCharge(bill, period, ExpenseModel);
+    try {
+      await createCharge(bill, period, ExpenseModel);
 
-    if (bill.lastChargedPeriod !== period) {
-      bill.lastChargedPeriod = period;
-      await bill.save();
+      if (bill.lastChargedPeriod !== period) {
+        bill.lastChargedPeriod = period;
+        await bill.save();
+      }
+    } catch (error) {
+      console.error(`Could not charge recurring bill ${bill._id}:`, error.message);
     }
   }
 

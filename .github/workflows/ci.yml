@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install back-end dependencies
+        working-directory: back-end
+        run: npm install
+
+      - name: Run back-end tests (Mocha/Chai)
+        working-directory: back-end
+        env:
+          JWT_SECRET: test-secret
+        run: npm test
+
+      - name: Install front-end dependencies
+        working-directory: front-end
+        run: npm install
+
+      - name: Build front end
+        working-directory: front-end
+        env:
+          CI: false
+        run: npm run build

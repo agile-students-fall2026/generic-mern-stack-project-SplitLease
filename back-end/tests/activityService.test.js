@@ -97,6 +97,7 @@ describe("getHouseholdActivity", () => {
           type: "expense",
           name: "Groceries",
           amount: 85.5,
+          splits: [],
         },
       ],
     });
@@ -127,6 +128,7 @@ describe("getHouseholdActivity", () => {
         type: "bill",
         name: "Electricity",
         amount: 120,
+        splits: [],
       },
     ]);
   });

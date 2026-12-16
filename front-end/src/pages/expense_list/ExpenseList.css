@@ -77,6 +77,7 @@
 .expenseSubheading {
   margin: 16px 0 8px;
   font-size: 18px;
+  font-weight: bold;
   color: var(--slate);
 }
 
@@ -139,4 +140,76 @@
   gap: 8px;
   color: var(--slate);
   cursor: pointer;
+}
+
+.recipientSelector {
+  margin: 4px 0 0 24px;
+}
+
+.recipientSearch {
+  margin-bottom: 8px;
+}
+
+.recipientSearchEmpty {
+  margin: 8px 0 0;
+  color: var(--slate);
+}
+
+.splitModeGroup {
+  margin-top: 8px;
+}
+
+.customSplitSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 0 24px;
+}
+
+.customSplitHint,
+.customSplitTotal {
+  margin: 0;
+  color: var(--slate);
+  font-size: 14px;
+}
+
+.customSplitRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--slate);
+}
+
+.customSplitInput {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.customSplitInput input {
+  width: 88px;
+  padding: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+  color: var(--slate);
+}
+
+.customSplitTotalValid {
+  color: #26734d;
+  font-weight: 600;
+}
+
+.expenseListControls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 600px) {
+  .expenseListControls {
+    grid-template-columns: 1fr;
+  }
 }
